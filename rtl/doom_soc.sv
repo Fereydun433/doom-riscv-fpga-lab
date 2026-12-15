@@ -10,10 +10,16 @@
 //                16 MiB for the simulation firmware, 16 Mi words = 64 MiB
 //                to match the DE1-SoC SDRAM.
 //   MEM_WAIT     Simulation only: extra wait cycles on every RAM access to
-//                model SDRAM latency.
+//                model SDRAM latency. Accesses flagged as burst
+//                continuation by the cache get no extra wait.
+//   CACHE_LINES  0 = CPU talks to RAM directly. Otherwise a direct-mapped
+//                write-through cache (rtl/cache.sv) with CACHE_LINES lines
+//                of CACHE_LINE_WORDS words sits between CPU and RAM.
 module doom_soc #(
     parameter int RAM_WORDS = 4 * 1024 * 1024,
-    parameter int MEM_WAIT = 0
+    parameter int MEM_WAIT = 0,
+    parameter int CACHE_LINES = 0,
+    parameter int CACHE_LINE_WORDS = 8
 ) (
     input  logic        clk,
     input  logic        resetn,
@@ -171,8 +177,8 @@ module doom_soc #(
     assign key_pop = is_io_read && mem_addr == KEY_ADDR && !done && !bus_fault;
 
     // -------------------------------------------------------------------
-    // CPU bus: RAM requests go to the RAM port; everything else is
-    // answered here one cycle later.
+    // CPU bus: RAM requests go to the RAM port (through the cache if
+    // enabled); everything else is answered here one cycle later.
     // -------------------------------------------------------------------
     wire cpu_is_ram = mem_addr < RAM_BYTES;
 
@@ -264,7 +270,7 @@ module doom_soc #(
     end
 
     // -------------------------------------------------------------------
-    // RAM port: RAM with MEM_WAIT wait states.
+    // RAM port: optional cache, then RAM with MEM_WAIT wait states.
     // -------------------------------------------------------------------
     logic        mport_valid;
     logic        mport_burst;
@@ -276,13 +282,41 @@ module doom_soc #(
 
     wire ram_req = mem_valid && cpu_is_ram && !done && !bus_fault;
 
-    assign mport_valid = ram_req;
-    assign mport_burst = 1'b0;
-    assign mport_addr = mem_addr;
-    assign mport_wdata = mem_wdata;
-    assign mport_wstrb = mem_wstrb;
-    assign ram_cpu_ready = mport_ready;
-    assign ram_cpu_rdata = mport_rdata;
+    generate
+        if (CACHE_LINES > 0) begin : g_cache
+            cache #(
+                .LINES(CACHE_LINES),
+                .LINE_WORDS(CACHE_LINE_WORDS)
+            ) cache (
+                .clk(clk),
+                .resetn(resetn),
+                // The testbench disk copy writes RAM behind the cache.
+                .invalidate(disk_req),
+                .c_valid(ram_req),
+                .c_addr(mem_addr),
+                .c_wdata(mem_wdata),
+                .c_wstrb(mem_wstrb),
+                .c_ready(ram_cpu_ready),
+                .c_rdata(ram_cpu_rdata),
+                .m_valid(mport_valid),
+                .m_burst(mport_burst),
+                .m_addr(mport_addr),
+                .m_wdata(mport_wdata),
+                .m_wstrb(mport_wstrb),
+                .m_ready(mport_ready),
+                .m_rdata(mport_rdata)
+            );
+        end
+        else begin : g_direct
+            assign mport_valid = ram_req;
+            assign mport_burst = 1'b0;
+            assign mport_addr = mem_addr;
+            assign mport_wdata = mem_wdata;
+            assign mport_wstrb = mem_wstrb;
+            assign ram_cpu_ready = mport_ready;
+            assign ram_cpu_rdata = mport_rdata;
+        end
+    endgenerate
 
     // Only the word index within RAM is decoded; the CPU-side check
     // (cpu_is_ram) already limited requests to the RAM range.

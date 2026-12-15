@@ -26,7 +26,7 @@ help:
 >@echo "make sim-doom WAD=path FRAMES=n: run DOOM on the simulated SoC"
 >@echo "make doom-fw-board: DOOM firmware for the DE1-SoC (WAD in SDRAM)"
 >@echo "make doom-wad-image WAD=path: WAD image for the JTAG loader"
->@echo "make sim-doom-board FRAMES=n [MEM_WAIT=10]: board firmware in simulation"
+>@echo "make sim-doom-board FRAMES=n [MEM_WAIT=10 CACHE_LINES=0]: board firmware in simulation"
 
 doctor:
 >$(VERILATOR) --version
@@ -132,7 +132,7 @@ $(DOOM_FW).bin: $(DOOM_FW).elf
 
 doom-fw: $(DOOM_FW).bin
 
-DOOM_SIM_SRC := $(abspath rtl/doom_soc.sv third_party/picorv32/picorv32.v sim/tb_doom_soc.cpp)
+DOOM_SIM_SRC := $(abspath rtl/doom_soc.sv rtl/cache.sv third_party/picorv32/picorv32.v sim/tb_doom_soc.cpp)
 
 $(DOOM_SIM): $(DOOM_SIM_SRC) sim/picorv32.vlt Makefile
 >mkdir -p $(DOOM_DIR)
@@ -155,8 +155,8 @@ $(DOOM_DIR)/port/fastmem.o: firmware/doom/fastmem.c Makefile
 # make doom-fw-board      build/doom-board/doom.{elf,bin} with -DSOC_MEMDISK
 # make doom-wad-image     build/doom-board/wad.img for the JTAG loader
 # make sim-doom-board     run it on doom_soc with 64 MiB RAM and SDRAM-like
-#                         wait states (each MEM_WAIT value gets its own
-#                         Verilator obj dir)
+#                         wait states (MEM_WAIT, CACHE_LINES select the
+#                         Verilator build, each in its own obj dir)
 
 BOARD_DIR := build/doom-board
 BOARD_FW := $(BOARD_DIR)/doom
@@ -164,7 +164,9 @@ BOARD_IMG := $(BOARD_DIR)/wad.img
 BOARD_PORT_OBJS := $(DOOM_PORT_SRC:firmware/doom/%.c=$(BOARD_DIR)/port/%.o)
 
 MEM_WAIT ?= 10
-BOARD_SIM_DIR := $(BOARD_DIR)/obj_w$(MEM_WAIT)
+CACHE_LINES ?= 0
+CACHE_LINE_WORDS ?= 8
+BOARD_SIM_DIR := $(BOARD_DIR)/obj_w$(MEM_WAIT)_c$(CACHE_LINES)x$(CACHE_LINE_WORDS)
 BOARD_SIM := $(BOARD_SIM_DIR)/Vdoom_soc
 
 .PHONY: doom-fw-board doom-wad-image sim-doom-board
@@ -194,7 +196,7 @@ doom-wad-image: $(BOARD_IMG)
 
 $(BOARD_SIM): $(DOOM_SIM_SRC) sim/picorv32.vlt Makefile
 >mkdir -p $(BOARD_SIM_DIR)
->$(VERILATOR) -Wall -Wno-fatal -O3 --x-assign fast --x-initial fast --cc --exe --build --trace --timescale-override 1ns/1ns --top-module doom_soc -GRAM_WORDS=16777216 -GMEM_WAIT=$(MEM_WAIT) --Mdir $(BOARD_SIM_DIR) -CFLAGS "-std=c++17 -O2" $(abspath sim/picorv32.vlt) $(DOOM_SIM_SRC)
+>$(VERILATOR) -Wall -Wno-fatal -O3 --x-assign fast --x-initial fast --cc --exe --build --trace --timescale-override 1ns/1ns --top-module doom_soc -GRAM_WORDS=16777216 -GMEM_WAIT=$(MEM_WAIT) -GCACHE_LINES=$(CACHE_LINES) -GCACHE_LINE_WORDS=$(CACHE_LINE_WORDS) --Mdir $(BOARD_SIM_DIR) -CFLAGS "-std=c++17 -O2" $(abspath sim/picorv32.vlt) $(DOOM_SIM_SRC)
 
 sim-doom-board: $(BOARD_FW).bin $(BOARD_IMG) $(BOARD_SIM)
 >./$(BOARD_SIM) +firmware=$(BOARD_FW).bin +memdisk-wad=$(BOARD_IMG) +frames=$(FRAMES) +save-every=$(SAVE_EVERY) +out=$(BOARD_DIR) $(if $(KEYS),+keys=$(KEYS)) $(SIM_ARGS)
