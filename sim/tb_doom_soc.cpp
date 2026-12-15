@@ -3,6 +3,10 @@
 // Options:
 //   +firmware=PATH     raw firmware binary loaded at address 0
 //   +wad=PATH          WAD file served through the disk interface
+//   +memdisk-wad=PATH  preload a WAD image at 0x02000000 for the board
+//                      firmware (-DSOC_MEMDISK). PATH is either an image
+//                      from scripts/make_wad_image.py ('WAD0' header) or a
+//                      plain WAD, which gets the header added here.
 //   +frames=N          stop with success after N presented frames
 //   +save-every=N      save every Nth frame (default 1)
 //   +keys=PATH         key script: lines of "FRAME down|up KEYCODE"
@@ -27,7 +31,8 @@
 
 namespace {
 
-constexpr std::uint32_t RAM_BYTES = 16u * 1024u * 1024u;
+constexpr std::uint32_t MEMDISK_BASE = 0x02000000u;
+constexpr std::uint32_t MEMDISK_MAGIC = 0x30444157u;   // "WAD0"
 constexpr int FB_WIDTH = 320;
 constexpr int FB_HEIGHT = 200;
 
@@ -74,6 +79,7 @@ int main(int argc, char **argv)
 {
     std::string firmware_path = "build/doom/doom.bin";
     std::string wad_path;
+    std::string memdisk_path;
     std::string keys_path;
     std::string out_dir = "build/doom";
     std::string profile_path;
@@ -90,6 +96,7 @@ int main(int argc, char **argv)
         };
         if (const char *v = value("+firmware=")) firmware_path = v;
         else if (const char *v = value("+wad=")) wad_path = v;
+        else if (const char *v = value("+memdisk-wad=")) memdisk_path = v;
         else if (const char *v = value("+keys=")) keys_path = v;
         else if (const char *v = value("+out=")) out_dir = v;
         else if (const char *v = value("+frames=")) target_frames = std::stoull(v);
@@ -106,15 +113,40 @@ int main(int argc, char **argv)
         std::cerr << "FAIL: firmware file is missing: " << firmware_path << '\n';
         return 1;
     }
-    if (firmware.size() > RAM_BYTES) {
-        std::cerr << "FAIL: firmware does not fit in RAM\n";
-        return 1;
-    }
 
     std::vector<std::uint8_t> wad;
     if (!wad_path.empty() && !read_file(wad_path, wad)) {
         std::cerr << "FAIL: WAD file is missing: " << wad_path << '\n';
         return 1;
+    }
+
+    std::vector<std::uint8_t> memdisk;
+    if (!memdisk_path.empty()) {
+        if (!read_file(memdisk_path, memdisk)) {
+            std::cerr << "FAIL: memdisk WAD is missing: " << memdisk_path
+                      << '\n';
+            return 1;
+        }
+        auto le32 = [&](std::size_t at) {
+            return std::uint32_t(memdisk[at]) |
+                   std::uint32_t(memdisk[at + 1]) << 8 |
+                   std::uint32_t(memdisk[at + 2]) << 16 |
+                   std::uint32_t(memdisk[at + 3]) << 24;
+        };
+        bool is_image = memdisk.size() >= 16 && le32(0) == MEMDISK_MAGIC;
+        if (is_image && le32(4) + 16ull > memdisk.size()) {
+            std::cerr << "FAIL: memdisk image is truncated\n";
+            return 1;
+        }
+        if (!is_image) {
+            std::uint32_t size = static_cast<std::uint32_t>(memdisk.size());
+            std::vector<std::uint8_t> header(16, 0);
+            for (int b = 0; b < 4; b++) {
+                header[b] = (MEMDISK_MAGIC >> (8 * b)) & 255u;
+                header[4 + b] = (size >> (8 * b)) & 255u;
+            }
+            memdisk.insert(memdisk.begin(), header.begin(), header.end());
+        }
     }
 
     std::vector<KeyEvent> keys;
@@ -136,7 +168,14 @@ int main(int argc, char **argv)
 
     // Load firmware directly into RAM; unused RAM is filled with a marker.
     auto &ram = root.doom_soc__DOT__ram;
-    for (std::uint32_t word = 0; word < RAM_BYTES / 4; word++)
+    const std::uint32_t ram_bytes = static_cast<std::uint32_t>(
+        sizeof ram.m_storage / sizeof ram.m_storage[0] * 4u);
+    std::cout << "[tb] RAM " << (ram_bytes >> 20) << " MiB\n";
+    if (firmware.size() > ram_bytes) {
+        std::cerr << "FAIL: firmware does not fit in RAM\n";
+        return 1;
+    }
+    for (std::uint32_t word = 0; word < ram_bytes / 4; word++)
         ram[word] = 0xa5a5a5a5u;
     for (std::size_t offset = 0; offset < firmware.size(); offset += 4) {
         std::uint32_t word = 0;
@@ -150,6 +189,19 @@ int main(int argc, char **argv)
         unsigned shift = (addr & 3u) * 8u;
         word = (word & ~(0xffu << shift)) | (std::uint32_t(value) << shift);
     };
+
+    if (!memdisk.empty()) {
+        if (MEMDISK_BASE + std::uint64_t(memdisk.size()) > ram_bytes) {
+            std::cerr << "FAIL: memdisk image (" << memdisk.size()
+                      << " bytes) does not fit in RAM above 0x02000000\n";
+            return 1;
+        }
+        for (std::size_t i = 0; i < memdisk.size(); i++)
+            write_ram_byte(MEMDISK_BASE + static_cast<std::uint32_t>(i),
+                           memdisk[i]);
+        std::cout << "[tb] memdisk image " << memdisk.size()
+                  << " bytes at 0x02000000\n";
+    }
 
     dut.disk_size = static_cast<std::uint32_t>(wad.size());
     dut.key_push = 0;
@@ -221,7 +273,7 @@ int main(int argc, char **argv)
             std::uint64_t offset = dut.disk_offset;
             std::uint64_t addr = dut.disk_addr;
             std::uint64_t len = dut.disk_len;
-            if (offset + len > wad.size() || addr + len > RAM_BYTES) {
+            if (offset + len > wad.size() || addr + len > ram_bytes) {
                 std::cerr << "FAIL: disk read out of range: offset=" << offset
                           << " addr=0x" << std::hex << addr << std::dec
                           << " len=" << len << '\n';
@@ -268,7 +320,9 @@ int main(int argc, char **argv)
         }
         if (max_cycles != 0 && cycles >= max_cycles) {
             std::cerr << "FAIL: cycle limit reached after " << frames
-                      << " frames\n";
+                      << " frames (bus: valid=" << int(dut.mem_valid)
+                      << " instr=" << int(dut.mem_instr) << " addr=0x"
+                      << std::hex << dut.mem_addr << std::dec << ")\n";
             break;
         }
     }

@@ -1,6 +1,7 @@
 // DoomGeneric platform layer for the simulated PicoRV32 DOOM SoC.
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "doomgeneric.h"
 #include "soc.h"
@@ -52,6 +53,21 @@ int main(void)
     static char *argv[] = { "doom", "-iwad", "freedoom1.wad", NULL };
 
     printf("DOOM on PicoRV32: starting\n");
+#ifdef SOC_MEMDISK
+    if (!soc_memdisk_present()) {
+        printf("FATAL: no WAD image in SDRAM at 0x%08x "
+               "(magic 0x%08x, size %u; expected magic 0x%08x 'WAD0').\n"
+               "Load the image built by scripts/make_wad_image.py "
+               "before starting the firmware.\n",
+               (unsigned)SOC_MEMDISK_BASE,
+               (unsigned)SOC_REG(SOC_MEMDISK_BASE),
+               (unsigned)SOC_REG(SOC_MEMDISK_BASE + 4u),
+               (unsigned)SOC_MEMDISK_MAGIC);
+        exit(1);    // picolibc's crt0 does not call exit() after main
+    }
+    printf("memdisk: WAD image found, %u bytes at 0x%08x\n",
+           (unsigned)soc_disk_size(), (unsigned)(uintptr_t)SOC_MEMDISK_DATA);
+#endif
     doomgeneric_Create(3, argv);
 
     for (;;)
