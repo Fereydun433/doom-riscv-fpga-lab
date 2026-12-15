@@ -51,3 +51,43 @@ sim-board-ps2: $(BOARD_OUT)/ps2/Vps2_keyboard
 	./$<
 sim-board-uart: $(BOARD_OUT)/uart/Vuart_tx
 	./$<
+
+# ---------------------------------------------------------------------------
+# DE1-SoC top level (rtl/board/de1soc), with the behavioural SDRAM model and
+# an emulated Virtual JTAG loader:
+#   make -f rtl/board/board.mk sim-de1soc    # lint + firmware + integration test
+#   make -f rtl/board/board.mk lint-de1soc
+# ---------------------------------------------------------------------------
+RISCV_PREFIX ?= riscv64-unknown-elf-
+DE1_DIR  := $(BOARD_DIR)/de1soc
+DE1_OUT  := $(BOARD_OUT)/de1soc
+DE1_RTL  := third_party/picorv32/picorv32.v rtl/doom_core.sv \
+            $(DE1_DIR)/jtag_loader.sv $(DE1_DIR)/de1soc_top.sv $(BOARD_RTL)
+DE1_SIM_RTL := $(DE1_RTL) $(BOARD_SIM)/sdram_ctrl_stub.sv
+DE1_FW   := $(DE1_OUT)/de1soc_hello
+DE1_FW_FLAGS := -march=rv32im -mabi=ilp32 -mno-relax -msmall-data-limit=0 \
+                -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns \
+                -Wall -Wextra -O1 -nostdlib -Wl,--build-id=none
+
+.PHONY: sim-de1soc lint-de1soc
+
+lint-de1soc:
+	$(VERILATOR) -Wall --lint-only --top-module de1soc_top $(abspath $(BOARD_SIM)/de1soc.vlt $(DE1_SIM_RTL))
+	$(VERILATOR) -Wall --lint-only --top-module de1soc_top -DVJTAG_DPI $(abspath $(BOARD_SIM)/de1soc.vlt $(DE1_SIM_RTL))
+	$(VERILATOR) -Wall --lint-only --top-module doom_core $(abspath $(BOARD_SIM)/de1soc.vlt third_party/picorv32/picorv32.v rtl/doom_core.sv)
+	@echo "PASS: lint-de1soc (verilator -Wall, no warnings)"
+
+$(DE1_FW).elf: $(BOARD_SIM)/fw/de1soc_hello.c firmware/hello/start.S firmware/hello/link.ld
+	mkdir -p $(dir $@)
+	$(RISCV_PREFIX)gcc $(DE1_FW_FLAGS) -T firmware/hello/link.ld firmware/hello/start.S $(BOARD_SIM)/fw/de1soc_hello.c -o $@
+
+$(DE1_FW).bin: $(DE1_FW).elf
+	$(RISCV_PREFIX)objcopy -O binary $< $@
+
+$(DE1_OUT)/obj/Vde1soc_top: $(DE1_SIM_RTL) $(BOARD_SIM)/de1soc.vlt $(BOARD_SIM)/tb_de1soc.cpp
+	mkdir -p $(DE1_OUT)
+	$(VERILATOR) $(VFLAGS) -DVJTAG_DPI --top-module de1soc_top --Mdir $(DE1_OUT)/obj \
+		$(abspath $(BOARD_SIM)/de1soc.vlt $(DE1_SIM_RTL) $(BOARD_SIM)/tb_de1soc.cpp)
+
+sim-de1soc: lint-de1soc $(DE1_FW).bin $(DE1_OUT)/obj/Vde1soc_top
+	./$(DE1_OUT)/obj/Vde1soc_top +firmware=$(DE1_FW).bin
