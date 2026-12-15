@@ -107,11 +107,8 @@ DOOM_CFLAGS := $(DOOM_ARCH) --specs=picolibc.specs -O2 -g \
     -DNORMALUNIX -DLINUX -D_DEFAULT_SOURCE \
     -I$(DG_DIR) -Ifirmware/doom
 DG_CFLAGS := $(DOOM_CFLAGS) -w
-# 2 MiB for code and read-only data at 0, 14 MiB RAM after it.
-DOOM_LDFLAGS := $(DOOM_ARCH) --specs=picolibc.specs -Wl,--gc-sections \
-    -Wl,--defsym=__flash=0x00000000 -Wl,--defsym=__flash_size=0x00200000 \
-    -Wl,--defsym=__ram=0x00200000 -Wl,--defsym=__ram_size=0x00E00000 \
-    -Wl,--defsym=__stack_size=0x00040000 -Wl,-Map=$(DOOM_FW).map
+# Memory layout (code, RAM, stack size) is set in the linker script.
+DOOM_LDFLAGS := $(DOOM_ARCH) --specs=picolibc.specs -Wl,--gc-sections
 
 .PHONY: doom-fw sim-doom doom-png
 
@@ -123,8 +120,8 @@ $(DOOM_DIR)/port/%.o: firmware/doom/%.c firmware/doom/soc.h Makefile
 >@mkdir -p $(dir $@)
 >$(RISCV_PREFIX)gcc $(DOOM_CFLAGS) -Wall -Wextra -Wno-unused-parameter -c $< -o $@
 
-$(DOOM_FW).elf: $(DG_OBJS) $(DOOM_PORT_OBJS)
->$(RISCV_PREFIX)gcc $(DOOM_LDFLAGS) $^ -o $@
+$(DOOM_FW).elf: $(DG_OBJS) $(DOOM_PORT_OBJS) firmware/doom/doom_sim.ld
+>$(RISCV_PREFIX)gcc $(DOOM_LDFLAGS) -T firmware/doom/doom_sim.ld -Wl,-Map=$(DOOM_FW).map $(filter %.o,$^) -o $@
 >$(RISCV_PREFIX)size $@
 
 $(DOOM_FW).bin: $(DOOM_FW).elf
