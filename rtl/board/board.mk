@@ -76,7 +76,8 @@ RISCV_PREFIX ?= riscv64-unknown-elf-
 DE1_DIR  := $(BOARD_DIR)/de1soc
 DE1_OUT  := $(BOARD_OUT)/de1soc
 DE1_RTL  := third_party/picorv32/picorv32.v rtl/doom_core.sv \
-            $(DE1_DIR)/jtag_loader.sv $(DE1_DIR)/de1soc_top.sv $(BOARD_RTL)
+            $(DE1_DIR)/jtag_loader.sv $(DE1_DIR)/de1soc_top.sv \
+            $(filter-out %/sdram_ctrl.sv,$(BOARD_RTL))
 DE1_SIM_RTL := $(DE1_RTL) $(BOARD_SIM)/sdram_ctrl_stub.sv $(BOARD_SIM)/tb_de1soc_top.sv
 DE1_SDRAM_RTL := $(DE1_RTL) $(BOARD_DIR)/sdram_ctrl.sv $(BOARD_SIM)/tb_de1soc_top.sv
 DE1_FW   := $(DE1_OUT)/de1soc_hello
