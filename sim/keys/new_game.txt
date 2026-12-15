@@ -1,0 +1,15 @@
+# Start a new game from the title screen, then walk forward and fire.
+# Format: FRAME down|up DOOM_KEYCODE  (codes from doomkeys.h)
+# 13 = Enter, 0xad = 173 = up arrow, 0xa3 = 163 = fire
+3 down 13
+3 up 13
+5 down 13
+5 up 13
+7 down 13
+7 up 13
+9 down 13
+9 up 13
+30 down 173
+45 up 173
+50 down 163
+52 up 163
