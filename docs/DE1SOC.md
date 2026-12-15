@@ -60,12 +60,16 @@ for a key):
 make -f rtl/board/board.mk build/board/de1soc/de1soc_hello.bin
 ```
 
-DOOM: build the firmware as a raw binary linked at address 0, in the variant
-that takes the WAD from memory at `0x02000000` (header: magic `0x30444157`
-"WAD0", 32-bit size, 8 bytes padding, data at `0x02000010`). The simulator
-build is `make doom-fw` -> `build/doom/doom.bin`; use the board variant of
-the firmware once it is available on your branch. The firmware must fit
-below 32 MB (it is ~1-2 MB).
+DOOM: build the board firmware, which reads the WAD from SDRAM at
+`0x02000000` (header: magic `0x30444157` "WAD0", 32-bit size, 8 bytes
+padding, data at `0x02000010`; `load.tcl` writes the header itself):
+
+```sh
+make doom-fw-board        # -> build/doom-board/doom.bin
+```
+
+Do not use `build/doom/doom.bin` on the board: that simulator build reads the
+WAD through the testbench disk, which the board does not have.
 
 Copy the `.bin` files and the WAD to the lab PC (e.g. a USB stick).
 
@@ -112,7 +116,7 @@ Prompt in the repository folder:
 
 ```bat
 scripts\de1soc\load.bat build\board\de1soc\de1soc_hello.bin
-scripts\de1soc\load.bat build\doom\doom.bin freedoom1.wad
+scripts\de1soc\load.bat build\doom-board\doom.bin freedoom1.wad
 ```
 
 or directly `quartus_stp -t scripts/de1soc/load.tcl <firmware.bin> [<file.wad>]`.

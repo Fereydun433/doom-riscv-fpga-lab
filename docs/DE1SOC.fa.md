@@ -53,7 +53,13 @@ make -f rtl/board/board.mk build/board/de1soc/de1soc_hello.bin
 
 <div dir="rtl">
 
-برای DOOM: فرم‌ور را به صورت باینری خام (raw binary) که از آدرس ۰ لینک شده بسازید، آن هم نسخه‌ای که WAD را از حافظه در آدرس `0x02000000` می‌خواند (هدر: عدد جادویی `0x30444157` یعنی "WAD0"، اندازهٔ ۳۲ بیتی، ۸ بایت پرکننده، و داده از `0x02000010`). نسخهٔ شبیه‌ساز با `make doom-fw` ساخته می‌شود و خروجی آن `build/doom/doom.bin` است؛ وقتی نسخهٔ مخصوص برد در شاخهٔ شما آماده شد، از آن استفاده کنید. فرم‌ور باید کمتر از ۳۲ مگابایت باشد (حدود ۱ تا ۲ مگابایت است).
+برای DOOM نسخهٔ مخصوص برد را بسازید که WAD را از SDRAM در آدرس `0x02000000` می‌خواند (هدر را خود `load.tcl` می‌نویسد):
+
+```sh
+make doom-fw-board        # خروجی: build/doom-board/doom.bin
+```
+
+فایل `build/doom/doom.bin` را روی برد استفاده نکنید؛ آن نسخهٔ شبیه‌ساز است و WAD را از دیسکِ تست‌بنچ می‌خواند که روی برد وجود ندارد.
 
 فایل‌های `.bin` و WAD را به کامپیوتر آزمایشگاه منتقل کنید (مثلاً با فلش).
 
@@ -103,7 +109,7 @@ quartus_pgm -m jtag -c "DE-SoC [USB-1]" -o "p;output_files\doom_de1soc.sof@2"
 
 ```bat
 scripts\de1soc\load.bat build\board\de1soc\de1soc_hello.bin
-scripts\de1soc\load.bat build\doom\doom.bin freedoom1.wad
+scripts\de1soc\load.bat build\doom-board\doom.bin freedoom1.wad
 ```
 
 <div dir="rtl">
