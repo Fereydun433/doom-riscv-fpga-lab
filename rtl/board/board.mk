@@ -71,6 +71,7 @@ sim-sdram: sim-board-sdram
 #   make -f rtl/board/board.mk sim-de1soc-sdram    # with the real sdram_ctrl.sv
 #   make -f rtl/board/board.mk sim-de1soc-loadtcl   # scripts/de1soc/load.tcl
 #        under tclsh with a quartus_stp mock, scans replayed through the RTL
+#   make -f rtl/board/board.mk sim-de1soc-doom     # DOOM on the full top (below)
 # ---------------------------------------------------------------------------
 RISCV_PREFIX ?= riscv64-unknown-elf-
 DE1_DIR  := $(BOARD_DIR)/de1soc
@@ -130,3 +131,41 @@ sim-de1soc-loadtcl: $(DE1_FW).bin $(DE1_TB)
 
 sim-de1soc-sdram: $(DE1_FW).bin $(DE1_TB_SDRAM)
 	./$(DE1_TB_SDRAM) +firmware=$(DE1_FW).bin
+
+# ---------------------------------------------------------------------------
+# DOOM on the DE1-SoC top level: de1soc_top + doom_core (with cache) + real
+# sdram_ctrl + SDRAM model, firmware partly over the JTAG loader, the rest
+# and the WAD image preloaded; PS/2 keys from a key script; VGA captures.
+#   make -f rtl/board/board.mk sim-de1soc-doom [DOOM_FRAMES=30] [DOOM_KEYS=...]
+# Builds the firmware and WAD image with the top-level Makefile first.
+# ---------------------------------------------------------------------------
+DOOM_BOARD_DIR := build/doom-board
+DE1_DOOM_OBJ := $(DE1_OUT)/obj_doom
+DE1_DOOM_TB  := $(DE1_DOOM_OBJ)/Vtb_de1soc_top
+DE1_DOOM_OUT ?= $(DE1_OUT)/doom
+DOOM_FRAMES  ?= 30
+DOOM_SAVE_EVERY ?= 5
+DOOM_SAVE    ?= 1,2,22
+DOOM_INGAME_FROM ?= 22
+DOOM_KEYS    ?= sim/keys/new_game.txt
+DOOM_REF_DIR ?=
+DOOM_SIM_ARGS ?=
+
+.PHONY: sim-de1soc-doom
+sim-de1soc-doom: SHELL := /bin/bash
+
+$(DE1_DOOM_TB): $(DE1_SDRAM_RTL) $(BOARD_SIM)/de1soc.vlt $(BOARD_SIM)/tb_de1soc_doom.cpp $(BOARD_SIM)/sdram_model.h
+	mkdir -p $(DE1_OUT)
+	$(VERILATOR) -Wall --cc --exe --build -O3 --x-assign fast --x-initial fast \
+		-CFLAGS "-std=c++17 -O3 -march=native -I$(abspath $(BOARD_SIM))" \
+		-DVJTAG_DPI --top-module tb_de1soc_top --Mdir $(DE1_DOOM_OBJ) \
+		$(abspath $(BOARD_SIM)/de1soc.vlt $(DE1_SDRAM_RTL) $(BOARD_SIM)/tb_de1soc_doom.cpp)
+
+sim-de1soc-doom: $(DE1_DOOM_TB)
+	$(MAKE) doom-fw-board doom-wad-image
+	mkdir -p $(DE1_DOOM_OUT)
+	./$(DE1_DOOM_TB) +firmware=$(DOOM_BOARD_DIR)/doom.bin +wad-image=$(DOOM_BOARD_DIR)/wad.img \
+		+keys=$(DOOM_KEYS) +frames=$(DOOM_FRAMES) +save-every=$(DOOM_SAVE_EVERY) +save=$(DOOM_SAVE) \
+		+ingame-from=$(DOOM_INGAME_FROM) +out=$(DE1_DOOM_OUT) $(if $(DOOM_REF_DIR),+ref-dir=$(DOOM_REF_DIR)) \
+		$(DOOM_SIM_ARGS) | tee $(DE1_DOOM_OUT)/sim.log; test $${PIPESTATUS[0]} -eq 0
+	python3 scripts/frame_to_png.py $(DE1_DOOM_OUT)/vga_*.ppm

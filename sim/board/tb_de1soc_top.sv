@@ -2,6 +2,9 @@
 // bidirectional pins inside the model: DRAM_DQ is driven either by the FPGA
 // or by the C++ SDRAM model (dq_model_en/dq_model), PS/2 lines are driven
 // by the testbench, GPIO_0 and DRAM_DQ are visible as plain outputs.
+// DBG_* expose the CPU bus inside doom_core (for the memory shadow check
+// in tb_de1soc_doom.cpp) and the frame-presented pulse; they are probes
+// only and do not exist on the board.
 module tb_de1soc_top (
     input  logic        CLOCK_50,
     input  logic [3:0]  KEY,
@@ -20,7 +23,15 @@ module tb_de1soc_top (
     output logic        DRAM_DQ_OE,     // FPGA drives DQ
     input  logic        dq_model_en,
     input  logic [15:0] dq_model,
-    output logic [35:0] GPIO_0
+    output logic [35:0] GPIO_0,
+    output logic        DBG_MEM_VALID,
+    output logic        DBG_MEM_INSTR,
+    output logic        DBG_MEM_READY,
+    output logic [31:0] DBG_MEM_ADDR,
+    output logic [31:0] DBG_MEM_WDATA,
+    output logic [3:0]  DBG_MEM_WSTRB,
+    output logic [31:0] DBG_MEM_RDATA,
+    output logic        DBG_FRAME_VALID
 );
     wire [15:0] dq;
     wire        ps2_clk_w, ps2_dat_w;
@@ -42,4 +53,13 @@ module tb_de1soc_top (
     );
 
     assign DRAM_DQ_OE = dut.sdram_dq_oe;
+
+    assign DBG_MEM_VALID   = dut.u_core.mem_valid;
+    assign DBG_MEM_INSTR   = dut.u_core.mem_instr;
+    assign DBG_MEM_READY   = dut.u_core.mem_ready;
+    assign DBG_MEM_ADDR    = dut.u_core.mem_addr;
+    assign DBG_MEM_WDATA   = dut.u_core.mem_wdata;
+    assign DBG_MEM_WSTRB   = dut.u_core.mem_wstrb;
+    assign DBG_MEM_RDATA   = dut.u_core.mem_rdata;
+    assign DBG_FRAME_VALID = dut.frame_valid;
 endmodule

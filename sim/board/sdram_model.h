@@ -139,6 +139,8 @@ public:
     }
 
     uint16_t peek(int b, int r, int c) const { return mem[idx(b, r, c)]; }
+    // Backdoor write (testbench preload, no timing checks).
+    void poke(int b, int r, int c, uint16_t v) { mem[idx(b, r, c)] = v; }
 
 private:
     struct Bank {
