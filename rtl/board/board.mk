@@ -61,3 +61,71 @@ sim-board-uart: $(BOARD_OUT)/uart/Vuart_tx
 sim-board-sdram: $(BOARD_OUT)/sdram/Vsdram_ctrl
 	./$<
 sim-sdram: sim-board-sdram
+
+
+# ---------------------------------------------------------------------------
+# DE1-SoC top level (rtl/board/de1soc), with the behavioural SDRAM model and
+# an emulated Virtual JTAG loader:
+#   make -f rtl/board/board.mk sim-de1soc    # lint + firmware + integration test
+#   make -f rtl/board/board.mk lint-de1soc
+#   make -f rtl/board/board.mk sim-de1soc-sdram    # with the real sdram_ctrl.sv
+#   make -f rtl/board/board.mk sim-de1soc-loadtcl   # scripts/de1soc/load.tcl
+#        under tclsh with a quartus_stp mock, scans replayed through the RTL
+# ---------------------------------------------------------------------------
+RISCV_PREFIX ?= riscv64-unknown-elf-
+DE1_DIR  := $(BOARD_DIR)/de1soc
+DE1_OUT  := $(BOARD_OUT)/de1soc
+DE1_RTL  := third_party/picorv32/picorv32.v rtl/doom_core.sv \
+            $(DE1_DIR)/jtag_loader.sv $(DE1_DIR)/de1soc_top.sv $(BOARD_RTL)
+DE1_SIM_RTL := $(DE1_RTL) $(BOARD_SIM)/sdram_ctrl_stub.sv $(BOARD_SIM)/tb_de1soc_top.sv
+DE1_SDRAM_RTL := $(DE1_RTL) $(BOARD_DIR)/sdram_ctrl.sv $(BOARD_SIM)/tb_de1soc_top.sv
+DE1_FW   := $(DE1_OUT)/de1soc_hello
+DE1_FW_FLAGS := -march=rv32im -mabi=ilp32 -mno-relax -msmall-data-limit=0 \
+                -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns \
+                -Wall -Wextra -O1 -nostdlib -Wl,--build-id=none
+
+.PHONY: sim-de1soc lint-de1soc sim-de1soc-loadtcl sim-de1soc-sdram
+
+lint-de1soc:
+	$(VERILATOR) -Wall --lint-only --top-module de1soc_top $(abspath $(BOARD_SIM)/de1soc.vlt $(DE1_SIM_RTL))
+	$(VERILATOR) -Wall --lint-only --top-module tb_de1soc_top -DVJTAG_DPI $(abspath $(BOARD_SIM)/de1soc.vlt $(DE1_SIM_RTL))
+	if [ -f $(BOARD_DIR)/sdram_ctrl.sv ]; then $(VERILATOR) -Wall --lint-only --top-module de1soc_top $(abspath $(BOARD_SIM)/de1soc.vlt $(DE1_RTL) $(BOARD_DIR)/sdram_ctrl.sv); fi
+	$(VERILATOR) -Wall --lint-only --top-module doom_core $(abspath $(BOARD_SIM)/de1soc.vlt third_party/picorv32/picorv32.v rtl/doom_core.sv)
+	@echo "PASS: lint-de1soc (verilator -Wall, no warnings)"
+
+$(DE1_FW).elf: $(BOARD_SIM)/fw/de1soc_hello.c firmware/hello/start.S firmware/hello/link.ld
+	mkdir -p $(dir $@)
+	$(RISCV_PREFIX)gcc $(DE1_FW_FLAGS) -T firmware/hello/link.ld firmware/hello/start.S $(BOARD_SIM)/fw/de1soc_hello.c -o $@
+
+$(DE1_FW).bin: $(DE1_FW).elf
+	$(RISCV_PREFIX)objcopy -O binary $< $@
+
+DE1_TB := $(DE1_OUT)/obj/Vtb_de1soc_top
+DE1_TB_SDRAM := $(DE1_OUT)/obj_sdram/Vtb_de1soc_top
+
+$(DE1_TB): $(DE1_SIM_RTL) $(BOARD_SIM)/de1soc.vlt $(BOARD_SIM)/tb_de1soc.cpp
+	mkdir -p $(DE1_OUT)
+	$(VERILATOR) $(VFLAGS) -DVJTAG_DPI --top-module tb_de1soc_top --Mdir $(DE1_OUT)/obj \
+		$(abspath $(BOARD_SIM)/de1soc.vlt $(DE1_SIM_RTL) $(BOARD_SIM)/tb_de1soc.cpp)
+
+# Same test with the real SDRAM controller and the C++ SDRAM model.
+$(DE1_TB_SDRAM): $(DE1_SDRAM_RTL) $(BOARD_SIM)/de1soc.vlt $(BOARD_SIM)/tb_de1soc.cpp $(BOARD_SIM)/sdram_model.h
+	mkdir -p $(DE1_OUT)
+	$(VERILATOR) -Wall --cc --exe --build -O2 -CFLAGS "-std=c++17 -O2 -DREAL_SDRAM -I$(abspath $(BOARD_SIM))" \
+		-DVJTAG_DPI --top-module tb_de1soc_top --Mdir $(DE1_OUT)/obj_sdram \
+		$(abspath $(BOARD_SIM)/de1soc.vlt $(DE1_SDRAM_RTL) $(BOARD_SIM)/tb_de1soc.cpp)
+
+sim-de1soc: lint-de1soc $(DE1_FW).bin $(DE1_TB)
+	./$(DE1_TB) +firmware=$(DE1_FW).bin
+	$(MAKE) -f rtl/board/board.mk sim-de1soc-loadtcl
+
+TCLSH ?= tclsh
+sim-de1soc-loadtcl: $(DE1_FW).bin $(DE1_TB)
+	./$(DE1_TB) +write-wad=$(DE1_OUT)/test.wad
+	$(TCLSH) $(BOARD_SIM)/quartus_stp_mock.tcl $(DE1_OUT)/load_scans.txt \
+		scripts/de1soc/load.tcl $(DE1_FW).bin $(DE1_OUT)/test.wad
+	./$(DE1_TB) +firmware=$(DE1_FW).bin +wad=$(DE1_OUT)/test.wad \
+		+replay=$(DE1_OUT)/load_scans.txt
+
+sim-de1soc-sdram: $(DE1_FW).bin $(DE1_TB_SDRAM)
+	./$(DE1_TB_SDRAM) +firmware=$(DE1_FW).bin

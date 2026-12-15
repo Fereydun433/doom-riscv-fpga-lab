@@ -1,0 +1,8 @@
+# doom_de1soc.qpf - Quartus Prime project for DOOM on the DE1-SoC.
+# Open this file in Quartus Prime Lite (File > Open Project).
+QUARTUS_VERSION = "20.1"
+DATE = "00:00:00  December 15, 2026"
+
+# Revisions
+
+PROJECT_REVISION = "doom_de1soc"
