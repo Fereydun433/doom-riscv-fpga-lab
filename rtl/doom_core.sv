@@ -22,13 +22,27 @@
 // Any other access (or an instruction fetch outside external memory) sets
 // bus_fault and stops the CPU, like doom_soc.
 //
+// Cache: CPU accesses to external memory (and only those: MMIO and the
+// framebuffer window never reach it) go through rtl/cache.sv, a
+// direct-mapped write-through cache in block RAM. CACHE_LINES lines of
+// CACHE_LINE_WORDS words; the default 256 x 8 words = 8 KiB (data in 2048 x
+// 32 bit = 8 M10K blocks, tags in one more). CACHE_LINES = 0 removes it and
+// the CPU talks to the external port directly. Read hits answer in one
+// wait state, like on-chip RAM; misses fill a whole line. Stores are
+// written through, so external memory is always up to date.
+//
 // Loader port: while cpu_hold is high the CPU is held in reset and the
 // loader owns the external memory port (ld_grant = 1). The handover waits
-// for an outstanding CPU memory access to finish, so neither side ever
-// drops `valid` in the middle of a transfer. The loader must not drop
-// cpu_hold while it has a request outstanding.
+// for an outstanding CPU memory access (including a cache line fill or
+// write-through) to finish, so neither side ever drops `valid` in the
+// middle of a transfer. The loader must not drop cpu_hold while it has a
+// request outstanding. While the CPU is not running (reset, loader owns
+// the bus) the cache is invalidated every cycle, so data written by the
+// loader is never shadowed by stale lines.
 module doom_core #(
-    parameter logic [31:0] STACK_ADDR = 32'h0200_0000
+    parameter logic [31:0] STACK_ADDR = 32'h0200_0000,
+    parameter int CACHE_LINES = 256,        // 0 = no cache
+    parameter int CACHE_LINE_WORDS = 8
 ) (
     input  logic        clk,
     input  logic        rst_n,          // synchronous, active low
@@ -99,7 +113,7 @@ module doom_core #(
     // flight; the loader gets the bus in the same cycle.
     // ------------------------------------------------------------------
     logic cpu_run;
-    logic ext_req;          // CPU external access outstanding
+    logic ext_busy;         // CPU external access (cache transaction) in flight
     logic cpu_resetn;
 
     always_ff @(posedge clk) begin
@@ -107,7 +121,7 @@ module doom_core #(
             cpu_run  <= 1'b0;
             ld_grant <= 1'b0;
         end else if (cpu_hold) begin
-            if (!ext_req) begin
+            if (!ext_busy) begin
                 cpu_run  <= 1'b0;
                 ld_grant <= 1'b1;
             end
@@ -175,11 +189,20 @@ module doom_core #(
     // ------------------------------------------------------------------
     wire        mem_valid;
     wire        mem_instr;
-    logic       mem_ready;
+    wire        mem_ready;
     wire [31:0] mem_addr;
     wire [31:0] mem_wdata;
     wire [3:0]  mem_wstrb;
-    logic [31:0] mem_rdata;
+    wire [31:0] mem_rdata;
+
+    // MMIO answers (registered, one wait state) and the cache side.
+    logic        io_ready;
+    logic [31:0] io_rdata;
+    logic        c_ready;
+    logic [31:0] c_rdata;
+
+    assign mem_ready = io_ready || c_ready;
+    assign mem_rdata = io_ready ? io_rdata : c_rdata;
 
     picorv32 #(
         .PROGADDR_RESET(32'h0000_0000),
@@ -228,24 +251,26 @@ module doom_core #(
     );
 
     // ------------------------------------------------------------------
-    // Bus decode. mem_ready is registered (one wait state for MMIO).
+    // Bus decode. MMIO and framebuffer accesses are answered here, one
+    // cycle later; external memory accesses go to the cache.
     // ------------------------------------------------------------------
-    wire req     = mem_valid && !mem_ready && !ext_req && !done && !bus_fault;
+    wire is_ext  = mem_addr < EXT_BYTES;
     wire is_rd   = !mem_instr && mem_wstrb == 4'b0000;
     wire is_wr   = !mem_instr && mem_wstrb == 4'b1111;
-    wire is_ext  = mem_addr < EXT_BYTES;
     wire is_fb   = !mem_instr && mem_addr >= FB_BASE && mem_addr < FB_END;
+    wire req     = cpu_run && mem_valid && !io_ready && !is_ext && !done &&
+                   !bus_fault && !cpu_hold;
 
-    assign key_pop = cpu_run && req && is_rd && mem_addr == KEY_ADDR;
+    assign key_pop = req && is_rd && mem_addr == KEY_ADDR;
 
     always_ff @(posedge clk) begin
-        mem_ready     <= 1'b0;
+        io_ready      <= 1'b0;
         console_valid <= 1'b0;
         frame_valid   <= 1'b0;
         fb_we         <= 1'b0;
 
         if (!cpu_resetn) begin
-            mem_rdata      <= 32'b0;
+            io_rdata       <= 32'b0;
             console_data   <= 8'b0;
             done           <= 1'b0;
             exit_code      <= 32'b0;
@@ -254,14 +279,11 @@ module doom_core #(
             timer_hi_latch <= 32'b0;
             fb_addr        <= 16'b0;
             fb_wdata       <= 32'b0;
-        end else if (req && !cpu_hold) begin
-            mem_rdata <= 32'b0;
+        end else if (req) begin
+            io_rdata <= 32'b0;
 
-            if (is_ext) begin
-                // Started by the ext_req logic below; mem_ready follows
-                // ext_ready.
-            end else if (is_fb) begin
-                mem_ready <= 1'b1;
+            if (is_fb) begin
+                io_ready <= 1'b1;
                 if (mem_wstrb == 4'b1111) begin
                     fb_we    <= 1'b1;
                     fb_addr  <= mem_addr[17:2];
@@ -269,64 +291,117 @@ module doom_core #(
                 end
             end else if (!mem_instr && mem_addr == CONSOLE_ADDR &&
                          (mem_wstrb == 4'b0001 || mem_wstrb == 4'b1111)) begin
-                // Stall (no mem_ready) while the console FIFO is full.
+                // Stall (no io_ready) while the console FIFO is full.
                 if (console_ready && !console_valid) begin
-                    mem_ready     <= 1'b1;
+                    io_ready      <= 1'b1;
                     console_valid <= 1'b1;
                     console_data  <= mem_wdata[7:0];
                 end
             end else if (is_wr && mem_addr == EXIT_ADDR) begin
-                mem_ready <= 1'b1;
+                io_ready  <= 1'b1;
                 exit_code <= mem_wdata;
                 done      <= 1'b1;
             end else if (is_rd && mem_addr == TIMER_LO_ADDR) begin
-                mem_ready      <= 1'b1;
-                mem_rdata      <= timer_cycles[31:0];
+                io_ready       <= 1'b1;
+                io_rdata       <= timer_cycles[31:0];
                 timer_hi_latch <= timer_cycles[63:32];
             end else if (is_rd && mem_addr == TIMER_HI_ADDR) begin
-                mem_ready <= 1'b1;
-                mem_rdata <= timer_hi_latch;
+                io_ready <= 1'b1;
+                io_rdata <= timer_hi_latch;
             end else if (is_rd && mem_addr == KEY_ADDR) begin
-                mem_ready <= 1'b1;
+                io_ready <= 1'b1;
                 if (key_count != 5'd0)
-                    mem_rdata <= {1'b1, 22'b0, key_fifo[key_rd_ptr]};
+                    io_rdata <= {1'b1, 22'b0, key_fifo[key_rd_ptr]};
             end else if (is_wr && mem_addr == FRAME_ADDR) begin
-                mem_ready   <= 1'b1;
+                io_ready    <= 1'b1;
                 frame_valid <= 1'b1;
             end else if (is_rd && mem_addr == DISK_SIZE_ADDR) begin
-                mem_ready <= 1'b1;
-                mem_rdata <= disk_size;
+                io_ready <= 1'b1;
+                io_rdata <= disk_size;
             end else if (is_wr && mem_addr >= DISK_OFFSET_ADDR &&
                          mem_addr <= DISK_CMD_ADDR && mem_addr[1:0] == 2'b00) begin
-                mem_ready <= 1'b1;          // no disk on the board: ignored
+                io_ready <= 1'b1;           // no disk on the board: ignored
             end else if (is_rd && mem_addr == DISK_CMD_ADDR) begin
-                mem_ready <= 1'b1;          // never busy
+                io_ready <= 1'b1;           // never busy
             end else begin
                 bus_fault  <= 1'b1;
                 fault_addr <= mem_addr;
             end
-        end else if (ext_req && ext_ready && !ld_grant) begin
-            mem_ready <= 1'b1;
-            mem_rdata <= ext_rdata;
         end
     end
 
-    // External access from the CPU: ext_req is held until ext_ready. It is
-    // not cleared by the CPU reset so a transfer is always completed.
+    // ------------------------------------------------------------------
+    // External memory access from the CPU, through the cache.
+    //
+    // A new access starts only while the CPU runs and the loader does not
+    // ask for the bus; once started (ext_busy) it is carried through even
+    // if cpu_hold rises, because the CPU keeps mem_valid/addr/wdata stable
+    // until c_ready. ext_busy is low exactly when the cache is idle.
+    // ------------------------------------------------------------------
+    wire cpu_ext = cpu_run && mem_valid && is_ext && !done && !bus_fault;
+    wire c_valid = cpu_ext && (!cpu_hold || ext_busy);
+
     always_ff @(posedge clk) begin
         if (!rst_n)
-            ext_req <= 1'b0;
-        else if (ext_req) begin
-            if (ext_ready)
-                ext_req <= 1'b0;
-        end else if (cpu_resetn && req && is_ext && !cpu_hold)
-            ext_req <= 1'b1;
+            ext_busy <= 1'b0;
+        else
+            ext_busy <= c_valid && !c_ready;
     end
 
+    logic        m_valid;
+    logic [31:0] m_addr;
+    logic [31:0] m_wdata;
+    logic [3:0]  m_wstrb;
+    logic        m_ready;
+
+    assign m_ready = ext_ready && !ld_grant;
+
+    generate
+        if (CACHE_LINES > 0) begin : g_cache
+            /* verilator lint_off UNUSEDSIGNAL */
+            logic m_burst;          // sdram_ctrl has no burst mode
+            /* verilator lint_on UNUSEDSIGNAL */
+
+            cache #(
+                .LINES(CACHE_LINES),
+                .LINE_WORDS(CACHE_LINE_WORDS)
+            ) u_cache (
+                .clk(clk),
+                .resetn(rst_n),
+                // Nothing but the CPU writes external memory while it
+                // runs; the loader only writes while the CPU is stopped.
+                .invalidate(!cpu_run),
+                .c_valid(c_valid),
+                .c_addr(mem_addr),
+                .c_wdata(mem_wdata),
+                .c_wstrb(mem_wstrb),
+                .c_ready(c_ready),
+                .c_rdata(c_rdata),
+                .m_valid(m_valid),
+                .m_burst(m_burst),
+                .m_addr(m_addr),
+                .m_wdata(m_wdata),
+                .m_wstrb(m_wstrb),
+                .m_ready(m_ready),
+                .m_rdata(ext_rdata)
+            );
+        end else begin : g_direct
+            assign m_valid = c_valid;
+            assign m_addr  = mem_addr;
+            assign m_wdata = mem_wdata;
+            assign m_wstrb = mem_wstrb;
+            assign c_ready = m_ready;
+            assign c_rdata = ext_rdata;
+        end
+    endgenerate
+
     // ------------------------------------------------------------------
-    // External port mux (CPU or loader). The CPU holds mem_addr/wdata/
-    // wstrb stable while mem_valid is high.
+    // External port mux (CPU side or loader).
     // ------------------------------------------------------------------
+    /* verilator lint_off UNUSEDSIGNAL */
+    wire [31:0] m_addr_unused = m_addr;     // [25:2] used; cache only sees is_ext
+    /* verilator lint_on UNUSEDSIGNAL */
+
     always_comb begin
         if (ld_grant) begin
             ext_valid = ld_valid;
@@ -334,10 +409,10 @@ module doom_core #(
             ext_wdata = ld_wdata;
             ext_wstrb = ld_wstrb;
         end else begin
-            ext_valid = ext_req;
-            ext_addr  = mem_addr[25:2];
-            ext_wdata = mem_wdata;
-            ext_wstrb = mem_wstrb;
+            ext_valid = m_valid;
+            ext_addr  = m_addr[25:2];
+            ext_wdata = m_wdata;
+            ext_wstrb = m_wstrb;
         end
     end
 

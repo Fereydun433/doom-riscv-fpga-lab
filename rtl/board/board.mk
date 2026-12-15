@@ -75,7 +75,7 @@ sim-sdram: sim-board-sdram
 RISCV_PREFIX ?= riscv64-unknown-elf-
 DE1_DIR  := $(BOARD_DIR)/de1soc
 DE1_OUT  := $(BOARD_OUT)/de1soc
-DE1_RTL  := third_party/picorv32/picorv32.v rtl/doom_core.sv \
+DE1_RTL  := third_party/picorv32/picorv32.v rtl/cache.sv rtl/doom_core.sv \
             $(DE1_DIR)/jtag_loader.sv $(DE1_DIR)/de1soc_top.sv \
             $(filter-out %/sdram_ctrl.sv,$(BOARD_RTL))
 DE1_SIM_RTL := $(DE1_RTL) $(BOARD_SIM)/sdram_ctrl_stub.sv $(BOARD_SIM)/tb_de1soc_top.sv
@@ -91,7 +91,7 @@ lint-de1soc:
 	$(VERILATOR) -Wall --lint-only --top-module de1soc_top $(abspath $(BOARD_SIM)/de1soc.vlt $(DE1_SIM_RTL))
 	$(VERILATOR) -Wall --lint-only --top-module tb_de1soc_top -DVJTAG_DPI $(abspath $(BOARD_SIM)/de1soc.vlt $(DE1_SIM_RTL))
 	if [ -f $(BOARD_DIR)/sdram_ctrl.sv ]; then $(VERILATOR) -Wall --lint-only --top-module de1soc_top $(abspath $(BOARD_SIM)/de1soc.vlt $(DE1_RTL) $(BOARD_DIR)/sdram_ctrl.sv); fi
-	$(VERILATOR) -Wall --lint-only --top-module doom_core $(abspath $(BOARD_SIM)/de1soc.vlt third_party/picorv32/picorv32.v rtl/doom_core.sv)
+	$(VERILATOR) -Wall --lint-only --top-module doom_core $(abspath $(BOARD_SIM)/de1soc.vlt third_party/picorv32/picorv32.v rtl/cache.sv rtl/doom_core.sv)
 	@echo "PASS: lint-de1soc (verilator -Wall, no warnings)"
 
 $(DE1_FW).elf: $(BOARD_SIM)/fw/de1soc_hello.c firmware/hello/start.S firmware/hello/link.ld

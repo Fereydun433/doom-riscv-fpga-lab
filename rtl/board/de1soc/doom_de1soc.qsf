@@ -31,6 +31,7 @@ set_global_assignment -name NUM_PARALLEL_PROCESSORS ALL
 # Source files (paths relative to this directory)
 #============================================================
 set_global_assignment -name VERILOG_FILE ../../../third_party/picorv32/picorv32.v
+set_global_assignment -name SYSTEMVERILOG_FILE ../../cache.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../doom_core.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../sdram_ctrl.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../vga_scanout.sv
