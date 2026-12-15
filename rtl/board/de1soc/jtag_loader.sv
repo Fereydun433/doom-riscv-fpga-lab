@@ -34,7 +34,7 @@
 // must sustain one word per 32 TCK cycles on average (1.3 us at 24 MHz);
 // the FIFO absorbs refresh and other stalls. `overflow` reports a loss.
 module jtag_loader #(
-    parameter int FIFO_AW = 6               // 64-entry command FIFO
+    parameter int FIFO_AW = 4               // 16-entry command FIFO
 ) (
     input  logic        clk,
     input  logic        rst_n,

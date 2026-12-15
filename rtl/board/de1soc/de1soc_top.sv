@@ -275,15 +275,18 @@ module de1soc_top (
     // LEDs and 7-segment displays
     // ------------------------------------------------------------------
     localparam int STRETCH = CLK_HZ / 20;          // 50 ms
+    localparam int SCW     = $clog2(STRETCH);
+    localparam logic [SCW-1:0] STRETCH_INIT = SCW'(STRETCH - 1);
+    localparam logic [25:0]    HB_HALF      = 26'(CLK_HZ / 2 - 1);
 
     logic [25:0] hb_cnt = '0;
     logic        heartbeat = 1'b0;
-    logic [$clog2(STRETCH)-1:0] jtag_led_cnt = '0, key_led_cnt = '0;
+    logic [SCW-1:0] jtag_led_cnt = '0, key_led_cnt = '0;
     logic        ld_activity_d = 1'b0;
     logic [15:0] frame_count;
 
     always_ff @(posedge clk) begin
-        if (hb_cnt == 26'(CLK_HZ / 2 - 1)) begin
+        if (hb_cnt == HB_HALF) begin
             hb_cnt    <= '0;
             heartbeat <= ~heartbeat;
         end else begin
@@ -292,12 +295,12 @@ module de1soc_top (
 
         ld_activity_d <= ld_activity;
         if (ld_activity != ld_activity_d)
-            jtag_led_cnt <= ($clog2(STRETCH))'(STRETCH - 1);
+            jtag_led_cnt <= STRETCH_INIT;
         else if (jtag_led_cnt != '0)
             jtag_led_cnt <= jtag_led_cnt - 1'b1;
 
         if (key_push)
-            key_led_cnt <= ($clog2(STRETCH))'(STRETCH - 1);
+            key_led_cnt <= STRETCH_INIT;
         else if (key_led_cnt != '0)
             key_led_cnt <= key_led_cnt - 1'b1;
 

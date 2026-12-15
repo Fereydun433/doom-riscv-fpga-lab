@@ -1,0 +1,15 @@
+db/
+incremental_db/
+output_files/
+simulation/
+*.qws
+*.qdf
+*.bak
+*.rpt
+*.summary
+*.smsg
+*.jdi
+*.sld
+*.qarlog
+*.done
+greybox_tmp/
