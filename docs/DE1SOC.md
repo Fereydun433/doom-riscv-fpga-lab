@@ -41,12 +41,15 @@ PC (Quartus)  --USB-Blaster II-->  FPGA: JTAG loader -> SDRAM (firmware @0, WAD 
 | `rtl/board/de1soc/de1soc_top.sv` | Top level (Terasic pin names) |
 | `rtl/board/de1soc/jtag_loader.sv` | Virtual JTAG memory loader |
 | `rtl/doom_core.sv` | CPU + MMIO core |
+| `rtl/cache.sv` | 8 KiB instruction/data cache between CPU and SDRAM |
 | `rtl/board/sdram_ctrl.sv` | SDRAM controller (must be present in your checkout) |
 | `scripts/de1soc/load.tcl`, `load.bat` | Loads firmware + WAD over JTAG |
 | `sim/board/fw/de1soc_hello.c` | Small bring-up test program |
 
 Simulation (no board needed): `make -f rtl/board/board.mk sim-de1soc`
 (and `sim-de1soc-sdram` with the real SDRAM controller and SDRAM model).
+`make -f rtl/board/board.mk sim-de1soc-doom` runs DOOM itself on this top
+level (see `docs/BOARD_FIRMWARE.md`).
 
 ## 3. Build the firmware (before the lab)
 
@@ -213,7 +216,7 @@ Buttons: **KEY0** = reset (memory content is kept; CPU waits),
 | LEDR2 on, HEX frame counter running, no picture | Monitor input / cable; try another monitor (must accept 640x480@60). |
 | Picture but keys do nothing, LEDR8 never flashes | USB keyboard (not supported) or bad PS/2 keyboard; try another PS/2 keyboard. |
 | UART garbage / nothing | 115200 8N1; adapter RX to JP1 pin 1; GND connected; correct COM port. |
-| Very slow game | Expected: the CPU has no cache and runs every access from SDRAM. |
+| Very slow game | About 1.9 fps in E1M1 is expected (PicoRV32 at 50 MHz, 8 KiB cache, SDRAM). Much slower: check that the `.sof` is from a build with `rtl/cache.sv`. |
 
 ## 10. What has and has not been verified
 
@@ -222,6 +225,9 @@ the whole top level with the JTAG load protocol (the exact scans that
 `load.tcl` produces, through a `quartus_stp` mock), firmware run, UART
 output with back-pressure, PS/2 key, and pixel-exact VGA output; also
 with the real `sdram_ctrl.sv` against a timing-checking SDRAM model.
+DOOM (Freedoom, `sim/keys/new_game.txt`) runs on the same top level with
+the cache, the real SDRAM controller and the SDRAM model up to E1M1
+in-game frames, captured from the VGA pins (`sim-de1soc-doom`).
 
 Not verified yet (needs Quartus / the board): synthesis and fitting in
 Quartus, timing closure at 50 MHz, the `sld_virtual_jtag` and `altddio_out`

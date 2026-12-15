@@ -194,9 +194,10 @@ Cycles with `valid` high, counting the edge at which the CPU samples `ready`
 Read: ACT (edge k), READ (k+1), data in the DQ input register at k+3 and
 k+4, `ready` cycle after k+4, CPU samples at k+5. The maximum includes a
 refresh and a preceding posted write. With CL 3 a read takes one more cycle.
-Peak bandwidth is therefore roughly 4 B / 6 cycles = 33 MB/s for reads; a
-cache in front of the controller (or open-row/bursting) is the next step if
-DOOM is memory bound.
+Peak bandwidth is therefore roughly 4 B / 6 cycles = 33 MB/s for reads.
+`doom_core` puts an 8 KiB cache (`rtl/cache.sv`) in front of the
+controller; with it DOOM runs E1M1 at about 1.9 fps at 50 MHz in the
+`sim-de1soc-doom` simulation (`docs/BOARD_FIRMWARE.md`).
 
 ### Clock phase and DQ sampling
 

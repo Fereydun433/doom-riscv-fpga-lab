@@ -98,6 +98,70 @@ port). Its `invalidate` input clears all lines in one cycle; `doom_soc`
 drives it from the disk request because the testbench disk copy writes
 RAM behind the cache.
 
+## DOOM on the board RTL (`sim-de1soc-doom`)
+
+```sh
+make -f rtl/board/board.mk sim-de1soc-doom            # 30 frames, ~3 min
+make -f rtl/board/board.mk sim-de1soc-doom DOOM_FRAMES=40 \
+    DOOM_REF_DIR=build/doom-board                     # compare with doom_soc
+```
+
+This is the closest test to the board: `de1soc_top` (the Quartus top
+level, unchanged) with `doom_core` and its 8 KiB cache, the real
+`sdram_ctrl.sv`, the timing-checking SDRAM model, `jtag_loader` behind the
+emulated Virtual JTAG, the PS/2 receiver, the UART and `vga_scanout`. The
+testbench (`sim/board/tb_de1soc_doom.cpp`):
+
+1. writes the first 4 KiB of `doom.bin` through the JTAG loader, preloads
+   the rest and `wad.img` straight into the SDRAM model (a full 29 MB JTAG
+   load would take hours of simulation), reads words of both parts back
+   over JTAG (this also checks the preload address mapping) and releases
+   the CPU, like `load.tcl`;
+2. sends the key script (`DOOM_KEYS`, default `sim/keys/new_game.txt`) as
+   PS/2 scancodes on `PS2_CLK`/`PS2_DAT` when the presented-frame count
+   reaches each line's frame number;
+3. captures the next complete 640x480 VGA frame from the VGA pins after
+   selected frames (`DOOM_SAVE_EVERY`, `DOOM_SAVE`) to
+   `build/board/de1soc/doom/vga_NNNNN.{ppm,png}`; with `DOOM_REF_DIR` the
+   320x200 picture in the letterbox is compared with the `doom_soc` frame
+   of the same number;
+4. checks: no trap (misaligned or illegal instruction), no bus fault, 0
+   SDRAM timing/protocol errors, and a shadow memory: every CPU load and
+   fetch from SDRAM is compared with an ideal memory that sees the same
+   stores (catches cache coherence, byte-lane and controller data errors).
+
+Result (Verilator 5.020, 5.4 MHz simulated on the host, 40 frames in
+3.3 min; log in `docs/evidence/de1soc-doom-simulation.log`, VGA capture of
+frame 40 in `docs/evidence/de1soc-doom-vga-e1m1.png`):
+
+| | cycles | fps at 50 MHz |
+|---|---:|---:|
+| CPU release to first frame (init, WAD directory, title) | 151.0 M | |
+| title screen frame | 14.6 M | 3.4 |
+| E1M1 in-game frame (frames 22-40, walking and firing) | 26.8 M | 1.86 |
+
+- Title frames 1-3 are pixel-identical to `doom_soc` (`make sim-doom-board
+  MEM_WAIT=0 FRAMES=3`); later frames depend on how many game tics fit
+  in a frame, which depends on memory speed, so they are not compared.
+- Shadow memory: 0 mismatches over 219 M CPU reads and 12 M stores.
+- Cache: about 1.6 % of CPU reads miss (SDRAM READ commands / 8). The
+  real controller is about as fast as the `MEM_WAIT=10` model above
+  (26.8 M vs 27.0 M cycles per in-game frame).
+- 0 SDRAM model errors; longest gap between refreshes 7.56 us.
+
+### Cache in `doom_core`
+
+`doom_core` instantiates `rtl/cache.sv` (parameters `CACHE_LINES = 256`,
+`CACHE_LINE_WORDS = 8`: 8 KiB; `CACHE_LINES = 0` removes it) between
+PicoRV32 and the external memory port. Only addresses below 64 MiB (SDRAM)
+go through it; MMIO and the framebuffer window are decoded before it and
+never cached. The cache is invalidated in every cycle in which the CPU is
+not running (reset, or the JTAG loader owns SDRAM), so nothing the loader
+writes can be hidden by a stale line. Handover to the loader waits until
+the cache is idle (a line fill or write-through is always finished).
+Data and tags are inferred RAM with one registered read port and one write
+port (8 + 1 M10K blocks in Cyclone V); valid bits are 256 flip-flops.
+
 ## Caveats
 
 - `MEM_WAIT` is a flat per-access latency. A real SDRAM controller has row
@@ -106,8 +170,10 @@ RAM behind the cache.
   more expensive. Treat the numbers as an estimate.
 - The burst model returns one word every two cycles, slower than a real
   SDRAM burst, so the cached numbers are somewhat pessimistic.
-- The cache has only been exercised in Verilator, not synthesised. On the
-  board, anything else that writes SDRAM while the CPU runs (a DMA engine,
-  the JTAG loader) must invalidate it.
+- The cache has only been exercised in Verilator, not synthesised yet.
+  `c_ready` on a hit is combinational from the tag RAM output and the tag
+  compare into PicoRV32, which is the most likely critical path at 50 MHz.
+  `doom_core` invalidates it whenever the CPU is stopped; a future DMA
+  engine writing SDRAM while the CPU runs would have to invalidate it too.
 - The cycle counts include more game tics per frame when the CPU is slower,
   since DOOM catches up on elapsed time before drawing.
