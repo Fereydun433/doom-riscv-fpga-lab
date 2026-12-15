@@ -1,5 +1,8 @@
 // tb_de1soc.cpp - Verilator integration test of rtl/board/de1soc/de1soc_top.sv
-// with the behavioural SDRAM model (sim/board/sdram_ctrl_stub.sv).
+// through sim/board/tb_de1soc_top.sv. Two builds (rtl/board/board.mk):
+//   sim-de1soc        sdram_ctrl_stub.sv (behavioural, no SDRAM pins)
+//   sim-de1soc-sdram  real rtl/board/sdram_ctrl.sv + sim/board/sdram_model.h
+//                     (-DREAL_SDRAM), a timing-checking IS42S16320 model
 //
 //  1. Emulates the Virtual JTAG TAP (DPI function vjtag_sim_step) and runs
 //     the same protocol as scripts/de1soc/load.tcl: ID, hold CPU, write the
@@ -10,8 +13,11 @@
 //  4. Captures a VGA frame (VGA_CLK / BLANK_N / HS / VS / RGB) and compares
 //     every pixel with the firmware's test pattern.
 //
-// Usage: Vde1soc_top +firmware=build/board/de1soc/de1soc_hello.bin
-#include "Vde1soc_top.h"
+// Usage: Vtb_de1soc_top +firmware=build/board/de1soc/de1soc_hello.bin
+#include "Vtb_de1soc_top.h"
+#ifdef REAL_SDRAM
+#include "sdram_model.h"
+#endif
 #include "verilated.h"
 
 #include <cctype>
@@ -66,7 +72,10 @@ extern "C" int vjtag_sim_step(unsigned char tdo)
 namespace {
 
 std::uint64_t g_cycle = 0;
-Vde1soc_top *g_top = nullptr;
+#ifdef REAL_SDRAM
+SdramModel *g_sdram = nullptr;
+#endif
+Vtb_de1soc_top *g_top = nullptr;
 
 // UART decoder
 constexpr int UART_DIV = 434;           // 50 MHz / 115200, rounded
@@ -112,7 +121,7 @@ void ps2_send_byte(std::uint8_t b)
 
 void tick()
 {
-    Vde1soc_top &t = *g_top;
+    Vtb_de1soc_top &t = *g_top;
 
     // PS/2 lines
     if (++g_ps2_cnt >= 1250) {
@@ -129,6 +138,20 @@ void tick()
 
     t.CLOCK_50 = 0;
     t.eval();
+#ifdef REAL_SDRAM
+    // Falling edge of CLOCK_50 = rising edge of DRAM_CLK.
+    SdramPins p{t.DRAM_CS_N, t.DRAM_RAS_N, t.DRAM_CAS_N, t.DRAM_WE_N, t.DRAM_CKE,
+                t.DRAM_BA, t.DRAM_ADDR, static_cast<std::uint8_t>((t.DRAM_UDQM << 1) | t.DRAM_LDQM),
+                t.DRAM_DQ_OE, t.DRAM_DQ};
+    // The model starts once sdram_ctrl has seen its reset (the first clock
+    // edges show Verilator's random power-up state, not FPGA behaviour).
+    if (g_cycle >= 4) {
+        SdramModel::Drive d = g_sdram->edge(p);
+        t.dq_model_en = d.en;
+        t.dq_model = d.data;
+        t.eval();
+    }
+#endif
     t.CLOCK_50 = 1;
     t.eval();
     g_cycle++;
@@ -393,16 +416,20 @@ int main(int argc, char **argv)
     while (wad_img.size() % 4)
         wad_img.push_back(0);
 
-    g_top = new Vde1soc_top;
-    Vde1soc_top &t = *g_top;
+    g_top = new Vtb_de1soc_top;
+#ifdef REAL_SDRAM
+    g_sdram = new SdramModel(20.0, 777);
+#endif
+    Vtb_de1soc_top &t = *g_top;
     t.KEY = 0xF;
     t.SW = 0;
     t.PS2_CLK = 1;
     t.PS2_DAT = 1;
     t.CLOCK_50 = 0;
 
-    // Power-on reset (2^16 cycles) plus SDRAM init.
-    for (int i = 0; i < 70000; i++)
+    // Power-on reset (2^16 cycles) plus SDRAM init (200 us with the real
+    // controller).
+    for (int i = 0; i < 70000 || ((t.LEDR & 1) == 0 && i < 200000); i++)
         tick();
     check((t.LEDR & 0x3) == 0x3, "after reset: SDRAM init done, CPU held (LEDR[1:0])");
 
@@ -502,6 +529,11 @@ int main(int argc, char **argv)
     check(bad == 0, "VGA 640x480: 320x200 pattern scaled 2x, letterboxed, RGB888 exact");
     check(t.VGA_SYNC_N == 0, "VGA_SYNC_N = 0");
 
+#ifdef REAL_SDRAM
+    g_sdram->finish(static_cast<double>(g_cycle) * 20.0);
+    std::printf("SDRAM model: CL%d BL%d, %d timing/protocol errors\n", g_sdram->cl, g_sdram->bl, g_sdram->errors);
+    check(g_sdram->errors == 0, "real sdram_ctrl: no SDRAM timing or protocol violations");
+#endif
     std::printf("%s: tb_de1soc (%d failures, %llu cycles)\n", g_failures ? "FAIL" : "PASS",
                 g_failures, static_cast<unsigned long long>(g_cycle));
     delete g_top;

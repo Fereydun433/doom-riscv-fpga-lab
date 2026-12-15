@@ -88,9 +88,12 @@ module de1soc_top (
 
     logic [2:0] key0_sync = '0;
     logic       rst_n = 1'b0;
+    logic       sdram_rst_n = 1'b0;     // same timing; separate net because
+                                        // sdram_ctrl may use it asynchronously
     always_ff @(posedge clk) begin
-        key0_sync <= {key0_sync[1:0], KEY[0]};
-        rst_n     <= por_done && key0_sync[2];
+        key0_sync   <= {key0_sync[1:0], KEY[0]};
+        rst_n       <= por_done && key0_sync[2];
+        sdram_rst_n <= por_done && key0_sync[2];
     end
 
     logic [1:0] pix_rst_sync;
@@ -117,7 +120,7 @@ module de1soc_top (
     logic        sdram_dq_oe;
 
     sdram_ctrl #(.CLK_HZ(CLK_HZ), .CAS_LATENCY(2)) u_sdram (
-        .clk(clk), .rst_n(rst_n),
+        .clk(clk), .rst_n(sdram_rst_n),
         .valid(ext_valid), .addr(ext_addr), .wdata(ext_wdata), .wstrb(ext_wstrb),
         .ready(ext_ready), .rdata(ext_rdata), .init_done(init_done),
         .sdram_a(DRAM_ADDR), .sdram_ba(DRAM_BA), .sdram_cs_n(DRAM_CS_N),
