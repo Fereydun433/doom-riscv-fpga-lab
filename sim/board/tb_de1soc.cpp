@@ -14,6 +14,7 @@
 #include "Vde1soc_top.h"
 #include "verilated.h"
 
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <deque>
@@ -271,6 +272,46 @@ std::uint32_t read_word(std::uint32_t addr)
 
 int g_failures = 0;
 
+// Replay a scan log written by sim/board/quartus_stp_mock.tcl (load.tcl).
+// Returns the number of captured 32-bit values that differ from the model.
+int replay(const std::string &path, int &scans)
+{
+    std::ifstream in(path);
+    std::string kind;
+    int mismatches = 0;
+    scans = 0;
+    while (in >> kind) {
+        if (kind == "IR") {
+            unsigned v;
+            in >> v;
+            ir_shift(v);
+        } else if (kind == "DR") {
+            std::size_t len;
+            std::string hex, cap;
+            in >> len >> hex >> cap;
+            std::vector<bool> bits(len);
+            for (std::size_t i = 0; i < len; i++) {
+                char c = hex[hex.size() - 1 - i / 4];
+                unsigned d = std::isdigit(static_cast<unsigned char>(c)) ? unsigned(c - '0')
+                                                                          : unsigned(std::toupper(c) - 'A' + 10);
+                bits[i] = (d >> (i % 4)) & 1;
+            }
+            std::vector<bool> got = dr_shift(bits);
+            if (cap != "-") {
+                std::uint32_t exp = static_cast<std::uint32_t>(std::stoul(cap, nullptr, 16));
+                std::uint32_t w = bits_word(got);
+                if (w != exp) {
+                    if (mismatches < 5)
+                        std::printf("replay scan %d: RTL returned 0x%08X, model 0x%08X\n", scans, w, exp);
+                    mismatches++;
+                }
+            }
+        }
+        scans++;
+    }
+    return mismatches;
+}
+
 void check(bool ok, const char *what)
 {
     std::printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
@@ -304,6 +345,17 @@ int main(int argc, char **argv)
         if (*arg)
             fw_path = std::string(arg).substr(std::string("+firmware=").size());
 
+    std::string replay_path, wad_path, write_wad;
+    if (const char *arg = Verilated::commandArgsPlusMatch("replay="))
+        if (*arg)
+            replay_path = std::string(arg).substr(8);
+    if (const char *arg = Verilated::commandArgsPlusMatch("wad="))
+        if (*arg)
+            wad_path = std::string(arg).substr(5);
+    if (const char *arg = Verilated::commandArgsPlusMatch("write-wad="))
+        if (*arg)
+            write_wad = std::string(arg).substr(11);
+
     std::ifstream f(fw_path, std::ios::binary);
     if (!f) {
         std::printf("FAIL: cannot open %s\n", fw_path.c_str());
@@ -319,6 +371,16 @@ int main(int argc, char **argv)
     for (auto &b : wad) {
         seed = seed * 1103515245u + 12345u;
         b = static_cast<std::uint8_t>(seed >> 16);
+    }
+    if (!write_wad.empty()) {
+        std::ofstream o(write_wad, std::ios::binary);
+        o.write(reinterpret_cast<const char *>(wad.data()), static_cast<std::streamsize>(wad.size()));
+        std::printf("wrote test WAD %s (%zu bytes)\n", write_wad.c_str(), wad.size());
+        return 0;
+    }
+    if (!wad_path.empty()) {
+        std::ifstream w(wad_path, std::ios::binary);
+        wad.assign(std::istreambuf_iterator<char>(w), {});
     }
     std::uint32_t wad_sum = 0;
     for (auto b : wad)
@@ -344,37 +406,47 @@ int main(int argc, char **argv)
         tick();
     check((t.LEDR & 0x3) == 0x3, "after reset: SDRAM init done, CPU held (LEDR[1:0])");
 
-    // --- the load.tcl sequence ---
-    check(dr32(IR_ID, 0) == 0x4A4C4431u, "JTAG ID register = JLD1");
-    dr32(IR_CTRL, 3);                                   // hold + clear
-    std::uint32_t st = dr32(IR_STATUS, 0);
-    check((st & 0x03) == 0x03 && (st >> 8) == 0, "STATUS: init_done, grant, count cleared");
+    if (!replay_path.empty()) {
+        int scans = 0;
+        int bad = replay(replay_path, scans);
+        std::printf("replayed %d scans from %s\n", scans, replay_path.c_str());
+        check(scans > 20 && bad == 0, "load.tcl scan log replayed through RTL, all captured values match");
+        for (int i = 0; i < 20; i++)
+            tick();
+        check((t.LEDR & 0x6) == 0x4, "CPU running after load.tcl released it (LEDR[2:1])");
+    } else {
+        // --- the load.tcl sequence ---
+        check(dr32(IR_ID, 0) == 0x4A4C4431u, "JTAG ID register = JLD1");
+        dr32(IR_CTRL, 3);                                   // hold + clear
+        std::uint32_t st = dr32(IR_STATUS, 0);
+        check((st & 0x03) == 0x03 && (st >> 8) == 0, "STATUS: init_done, grant, count cleared");
 
-    write_stream(0x00000000u, fw, 1024);
-    write_stream(0x02000000u, wad_img, 4096);
-    for (int i = 0; i < 200; i++)
-        tick();
-    st = dr32(IR_STATUS, 0);
-    std::uint32_t expect_words = static_cast<std::uint32_t>((fw.size() + wad_img.size()) / 4);
-    std::printf("STATUS 0x%08X, words %u (expected %u)\n", st, st >> 8, expect_words);
-    check((st >> 8) == expect_words && (st & 0x0C) == 0, "loader word count, no overflow/error");
+        write_stream(0x00000000u, fw, 1024);
+        write_stream(0x02000000u, wad_img, 4096);
+        for (int i = 0; i < 200; i++)
+            tick();
+        st = dr32(IR_STATUS, 0);
+        std::uint32_t expect_words = static_cast<std::uint32_t>((fw.size() + wad_img.size()) / 4);
+        std::printf("STATUS 0x%08X, words %u (expected %u)\n", st, st >> 8, expect_words);
+        check((st >> 8) == expect_words && (st & 0x0C) == 0, "loader word count, no overflow/error");
 
-    bool ok = true;
-    for (std::size_t i : {std::size_t(0), fw.size() / 2 & ~std::size_t(3), fw.size() - 4}) {
-        std::uint32_t exp = fw[i] | fw[i + 1] << 8 | fw[i + 2] << 16 | std::uint32_t(fw[i + 3]) << 24;
-        std::uint32_t got = read_word(static_cast<std::uint32_t>(i));
-        if (got != exp) {
-            std::printf("verify fw @0x%zx: got 0x%08X exp 0x%08X\n", i, got, exp);
-            ok = false;
+        bool ok = true;
+        for (std::size_t i : {std::size_t(0), fw.size() / 2 & ~std::size_t(3), fw.size() - 4}) {
+            std::uint32_t exp = fw[i] | fw[i + 1] << 8 | fw[i + 2] << 16 | std::uint32_t(fw[i + 3]) << 24;
+            std::uint32_t got = read_word(static_cast<std::uint32_t>(i));
+            if (got != exp) {
+                std::printf("verify fw @0x%zx: got 0x%08X exp 0x%08X\n", i, got, exp);
+                ok = false;
+            }
         }
-    }
-    ok = ok && read_word(0x02000000u) == 0x30444157u && read_word(0x02000004u) == wad.size();
-    check(ok, "JTAG read-back of firmware and WAD header");
+        ok = ok && read_word(0x02000000u) == 0x30444157u && read_word(0x02000004u) == wad.size();
+        check(ok, "JTAG read-back of firmware and WAD header");
 
-    dr32(IR_CTRL, 0);                                   // release the CPU
-    for (int i = 0; i < 20; i++)
-        tick();
-    check((t.LEDR & 0x6) == 0x4, "CPU running, loader released bus (LEDR[2:1])");
+        dr32(IR_CTRL, 0);                                   // release the CPU
+        for (int i = 0; i < 20; i++)
+            tick();
+        check((t.LEDR & 0x6) == 0x4, "CPU running, loader released bus (LEDR[2:1])");
+    }
 
     // --- firmware ---
     check(run_until("SDRAM OK\n", 20'000'000), "console: Hello / Timer OK / SDRAM OK");

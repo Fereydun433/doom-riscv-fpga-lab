@@ -57,6 +57,8 @@ sim-board-uart: $(BOARD_OUT)/uart/Vuart_tx
 # an emulated Virtual JTAG loader:
 #   make -f rtl/board/board.mk sim-de1soc    # lint + firmware + integration test
 #   make -f rtl/board/board.mk lint-de1soc
+#   make -f rtl/board/board.mk sim-de1soc-loadtcl   # scripts/de1soc/load.tcl
+#        under tclsh with a quartus_stp mock, scans replayed through the RTL
 # ---------------------------------------------------------------------------
 RISCV_PREFIX ?= riscv64-unknown-elf-
 DE1_DIR  := $(BOARD_DIR)/de1soc
@@ -69,7 +71,7 @@ DE1_FW_FLAGS := -march=rv32im -mabi=ilp32 -mno-relax -msmall-data-limit=0 \
                 -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns \
                 -Wall -Wextra -O1 -nostdlib -Wl,--build-id=none
 
-.PHONY: sim-de1soc lint-de1soc
+.PHONY: sim-de1soc lint-de1soc sim-de1soc-loadtcl
 
 lint-de1soc:
 	$(VERILATOR) -Wall --lint-only --top-module de1soc_top $(abspath $(BOARD_SIM)/de1soc.vlt $(DE1_SIM_RTL))
@@ -91,3 +93,12 @@ $(DE1_OUT)/obj/Vde1soc_top: $(DE1_SIM_RTL) $(BOARD_SIM)/de1soc.vlt $(BOARD_SIM)/
 
 sim-de1soc: lint-de1soc $(DE1_FW).bin $(DE1_OUT)/obj/Vde1soc_top
 	./$(DE1_OUT)/obj/Vde1soc_top +firmware=$(DE1_FW).bin
+	$(MAKE) -f rtl/board/board.mk sim-de1soc-loadtcl
+
+TCLSH ?= tclsh
+sim-de1soc-loadtcl: $(DE1_FW).bin $(DE1_OUT)/obj/Vde1soc_top
+	./$(DE1_OUT)/obj/Vde1soc_top +write-wad=$(DE1_OUT)/test.wad
+	$(TCLSH) $(BOARD_SIM)/quartus_stp_mock.tcl $(DE1_OUT)/load_scans.txt \
+		scripts/de1soc/load.tcl $(DE1_FW).bin $(DE1_OUT)/test.wad
+	./$(DE1_OUT)/obj/Vde1soc_top +firmware=$(DE1_FW).bin +wad=$(DE1_OUT)/test.wad \
+		+replay=$(DE1_OUT)/load_scans.txt
