@@ -1,0 +1,129 @@
+make sim-doom FRAMES=80 SAVE_EVERY=5 KEYS=sim/keys/new_game.txt  (WAD: Freedoom Phase 1 0.13.0, firmware -O2, host: 4-core cloud Linux, Verilator 5.020)
+mkdir -p build/doom
+verilator -Wall -Wno-fatal -O3 --x-assign fast --x-initial fast --cc --exe --build --trace --timescale-override 1ns/1ns --top-module doom_soc --Mdir build/doom/obj_dir -CFLAGS "-std=c++17 -O2" /home/user/doom-riscv-fpga-lab/sim/picorv32.vlt /home/user/doom-riscv-fpga-lab/rtl/doom_soc.sv /home/user/doom-riscv-fpga-lab/third_party/picorv32/picorv32.v /home/user/doom-riscv-fpga-lab/sim/tb_doom_soc.cpp
+make[1]: Entering directory '/home/user/doom-riscv-fpga-lab/build/doom/obj_dir'
+make[1]: Nothing to be done for 'default'.
+make[1]: Leaving directory '/home/user/doom-riscv-fpga-lab/build/doom/obj_dir'
+./build/doom/obj_dir/Vdoom_soc +firmware=build/doom/doom.bin +wad=build/wad/freedoom1.wad +frames=80 +save-every=5 +out=build/doom +keys=sim/keys/new_game.txt 
+DOOM on PicoRV32: starting
+DG_Init: 320x200 framebuffer at 0x20000000
+                           Doom Generic 0.1
+Z_Init: Init zone memory allocation daemon. 
+zone memory: 0x2879e0, 600000 allocated for zone
+Using . for configuration and saves
+V_Init: allocate screens.
+M_LoadDefaults: Load system defaults.
+saving config in .default.cfg
+W_Init: Init WADfiles.
+ adding freedoom1.wad
+Using ./.savegame/ for savegames
+===========================================================================
+                           Freedoom: Phase 1
+===========================================================================
+ Doom Generic is free software, covered by the GNU General Public
+ License.  There is NO warranty; not even for MERCHANTABILITY or FITNESS
+ FOR A PARTICULAR PURPOSE. You are welcome to change and distribute
+ copies under certain conditions. See the source for more information.
+===========================================================================
+ WARNING: You are playing using one of the Freedoom IWAD
+ files, which might not work in this port. See this page
+ for more information on how to play using Freedoom:
+   http://www.chocolate-doom.org/wiki/index.php/Freedoom
+===========================================================================
+I_Init: Setting up machine state.
+M_Init: Init miscellaneous info.
+R_Init: Init DOOM refresh daemon - .......................................
+P_Init: Init Playloop state.
+S_Init: Setting up sound.
+D_CheckNetGame: Checking network game status.
+startskill 2  deathmatch: 0  startmap: 1  startepisode: 1
+player 1 of 1 (1 nodes)
+Emulating the behavior of the 'Ultimate Doom' executable.
+HU_Init: Setting up heads up display.
+ST_Init: Init status bar.
+I_InitGraphics: framebuffer: x_res: 320, y_res: 200, x_virtual: 320, y_virtual: 200, bpp: 32
+I_InitGraphics: framebuffer: RGBA: 8888, red_off: 16, green_off: 8, blue_off: 0, transp_off: 24
+I_InitGraphics: DOOM screen size: w x h: 320 x 200
+I_InitGraphics: Auto-scaling factor: 1
+[tb] frame 1 at cycle 124346407 (+124346407 cycles, 14.2996 s host)
+[tb] frame 2 at cycle 137759329 (+13412922 cycles, 1.54224 s host)
+[tb] frame 3 at cycle 151174937 (+13415608 cycles, 1.57911 s host)
+[tb] frame 4 at cycle 165006719 (+13831782 cycles, 1.61179 s host)
+[tb] frame 5 at cycle 178837527 (+13830808 cycles, 1.61314 s host)
+[tb] frame 6 at cycle 192629083 (+13791556 cycles, 1.59663 s host)
+[tb] frame 7 at cycle 206410468 (+13781385 cycles, 1.59444 s host)
+[tb] frame 8 at cycle 220355912 (+13945444 cycles, 1.60263 s host)
+[tb] frame 9 at cycle 234291170 (+13935258 cycles, 1.60897 s host)
+[tb] frame 10 at cycle 272349539 (+38058369 cycles, 4.46999 s host)
+[tb] frame 11 at cycle 291121457 (+18771918 cycles, 2.1661 s host)
+[tb] frame 12 at cycle 308450192 (+17328735 cycles, 2.01227 s host)
+[tb] frame 13 at cycle 320411844 (+11961652 cycles, 1.40585 s host)
+[tb] frame 14 at cycle 331965087 (+11553243 cycles, 1.33964 s host)
+[tb] frame 15 at cycle 353289002 (+21323915 cycles, 2.49777 s host)
+[tb] frame 16 at cycle 374749097 (+21460095 cycles, 2.49628 s host)
+[tb] frame 17 at cycle 396206218 (+21457121 cycles, 2.46498 s host)
+[tb] frame 18 at cycle 417667226 (+21461008 cycles, 2.52948 s host)
+[tb] frame 19 at cycle 439093230 (+21426004 cycles, 2.46603 s host)
+[tb] frame 20 at cycle 460585550 (+21492320 cycles, 2.49717 s host)
+[tb] frame 21 at cycle 482236256 (+21650706 cycles, 2.55162 s host)
+[tb] frame 22 at cycle 503696953 (+21460697 cycles, 2.48578 s host)
+[tb] frame 23 at cycle 525122611 (+21425658 cycles, 2.46113 s host)
+[tb] frame 24 at cycle 546581948 (+21459337 cycles, 2.49225 s host)
+[tb] frame 25 at cycle 568007046 (+21425098 cycles, 2.47544 s host)
+[tb] frame 26 at cycle 589468466 (+21461420 cycles, 2.43683 s host)
+[tb] frame 27 at cycle 610924258 (+21455792 cycles, 2.48504 s host)
+[tb] frame 28 at cycle 632386912 (+21462654 cycles, 2.52729 s host)
+[tb] frame 29 at cycle 654037690 (+21650778 cycles, 2.50102 s host)
+[tb] frame 30 at cycle 675497730 (+21460040 cycles, 2.48712 s host)
+[tb] frame 31 at cycle 696966305 (+21468575 cycles, 2.49204 s host)
+[tb] frame 32 at cycle 718445729 (+21479424 cycles, 2.51162 s host)
+[tb] frame 33 at cycle 739958087 (+21512358 cycles, 2.50735 s host)
+[tb] frame 34 at cycle 761700498 (+21742411 cycles, 2.49828 s host)
+[tb] frame 35 at cycle 783775044 (+22074546 cycles, 2.55584 s host)
+[tb] frame 36 at cycle 805318037 (+21542993 cycles, 2.55767 s host)
+[tb] frame 37 at cycle 826173692 (+20855655 cycles, 2.44639 s host)
+[tb] frame 38 at cycle 846873815 (+20700123 cycles, 2.39367 s host)
+[tb] frame 39 at cycle 866900429 (+20026614 cycles, 2.33015 s host)
+[tb] frame 40 at cycle 886700533 (+19800104 cycles, 2.29215 s host)
+[tb] frame 41 at cycle 906630715 (+19930182 cycles, 2.29096 s host)
+[tb] frame 42 at cycle 926669127 (+20038412 cycles, 2.30487 s host)
+[tb] frame 43 at cycle 946348560 (+19679433 cycles, 2.27649 s host)
+[tb] frame 44 at cycle 966047365 (+19698805 cycles, 2.34077 s host)
+[tb] frame 45 at cycle 986365149 (+20317784 cycles, 2.37633 s host)
+[tb] frame 46 at cycle 1006241040 (+19875891 cycles, 2.30258 s host)
+[tb] frame 47 at cycle 1025964329 (+19723289 cycles, 2.29551 s host)
+[tb] frame 48 at cycle 1045517898 (+19553569 cycles, 2.2704 s host)
+[tb] frame 49 at cycle 1064956743 (+19438845 cycles, 2.2673 s host)
+[tb] frame 50 at cycle 1084333791 (+19377048 cycles, 2.30243 s host)
+[tb] frame 51 at cycle 1103489394 (+19155603 cycles, 2.23375 s host)
+[tb] frame 52 at cycle 1123009932 (+19520538 cycles, 2.42119 s host)
+[tb] frame 53 at cycle 1142439981 (+19430049 cycles, 2.25772 s host)
+[tb] frame 54 at cycle 1161593418 (+19153437 cycles, 2.19738 s host)
+[tb] frame 55 at cycle 1180445459 (+18852041 cycles, 2.19437 s host)
+[tb] frame 56 at cycle 1199739097 (+19293638 cycles, 2.24529 s host)
+[tb] frame 57 at cycle 1218770569 (+19031472 cycles, 2.22612 s host)
+[tb] frame 58 at cycle 1238055170 (+19284601 cycles, 2.22916 s host)
+[tb] frame 59 at cycle 1257084203 (+19029033 cycles, 2.19431 s host)
+[tb] frame 60 at cycle 1276326435 (+19242232 cycles, 2.21635 s host)
+[tb] frame 61 at cycle 1295601350 (+19274915 cycles, 2.23578 s host)
+[tb] frame 62 at cycle 1314853350 (+19252000 cycles, 2.21521 s host)
+[tb] frame 63 at cycle 1333897654 (+19044304 cycles, 2.23936 s host)
+[tb] frame 64 at cycle 1353145927 (+19248273 cycles, 2.28018 s host)
+[tb] frame 65 at cycle 1372212791 (+19066864 cycles, 2.18722 s host)
+[tb] frame 66 at cycle 1391467085 (+19254294 cycles, 2.19988 s host)
+[tb] frame 67 at cycle 1410504653 (+19037568 cycles, 2.18435 s host)
+[tb] frame 68 at cycle 1429782182 (+19277529 cycles, 2.20966 s host)
+[tb] frame 69 at cycle 1449057628 (+19275446 cycles, 2.22601 s host)
+[tb] frame 70 at cycle 1468326787 (+19269159 cycles, 2.21002 s host)
+[tb] frame 71 at cycle 1487365157 (+19038370 cycles, 2.21991 s host)
+[tb] frame 72 at cycle 1506611000 (+19245843 cycles, 2.20536 s host)
+[tb] frame 73 at cycle 1525694597 (+19083597 cycles, 2.24878 s host)
+[tb] frame 74 at cycle 1545021432 (+19326835 cycles, 2.2335 s host)
+[tb] frame 75 at cycle 1564161821 (+19140389 cycles, 2.24399 s host)
+[tb] frame 76 at cycle 1583482592 (+19320771 cycles, 2.23357 s host)
+[tb] frame 77 at cycle 1602830992 (+19348400 cycles, 2.24085 s host)
+[tb] frame 78 at cycle 1622208127 (+19377135 cycles, 2.2353 s host)
+[tb] frame 79 at cycle 1641323354 (+19115227 cycles, 2.18287 s host)
+[tb] frame 80 at cycle 1660611747 (+19288393 cycles, 2.19745 s host)
+[tb] 1660611747 cycles in 192.756 s (8.61508 MHz simulated)
+PASS: 80 DOOM frame(s) presented.
