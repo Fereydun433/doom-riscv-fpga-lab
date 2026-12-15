@@ -9,6 +9,7 @@ RUN apt-get update \
         verilator \
  	gcc-riscv64-unknown-elf \
         binutils-riscv64-unknown-elf \
+        picolibc-riscv64-unknown-elf \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /work
