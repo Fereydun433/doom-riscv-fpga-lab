@@ -1,7 +1,8 @@
 // Minimal POSIX layer for picolibc on the DOOM SoC.
 //
-// The console is stdout/stderr. Any path ending in ".wad" opens the
-// block-read disk device, which holds a single WAD image. Every other
+// The console is stdout/stderr. Any path ending in ".wad" opens the WAD
+// storage (the block-read disk device in simulation, the preloaded SDRAM
+// image with -DSOC_MEMDISK), which holds a single WAD. Every other
 // file is reported as missing, so configuration and save games are
 // simply skipped.
 #include <errno.h>
@@ -55,7 +56,7 @@ static int is_wad(const char *path)
 int open(const char *path, int flags, ...)
 {
     if (is_wad(path) && (flags & 3) == 0 /* O_RDONLY */ &&
-        SOC_DISK_SIZE != 0 && !disk_open) {
+        soc_disk_size() != 0 && !disk_open) {
         disk_open = 1;
         disk_pos = 0;
         return DISK_FD;
@@ -80,19 +81,14 @@ ssize_t read(int fd, void *buf, size_t count)
         errno = EBADF;
         return -1;
     }
-    uint32_t size = SOC_DISK_SIZE;
+    uint32_t size = soc_disk_size();
     if ((uint32_t)disk_pos >= size)
         return 0;
     if (count > size - (uint32_t)disk_pos)
         count = size - (uint32_t)disk_pos;
     if (count == 0)
         return 0;
-    SOC_DISK_OFFSET = (uint32_t)disk_pos;
-    SOC_DISK_ADDR = (uint32_t)(uintptr_t)buf;
-    SOC_DISK_LEN = (uint32_t)count;
-    SOC_DISK_CMD = 1;
-    while (SOC_DISK_CMD != 0)
-        ;
+    soc_disk_read((uint32_t)disk_pos, buf, (uint32_t)count);
     disk_pos += count;
     return (ssize_t)count;
 }
@@ -117,7 +113,7 @@ off_t lseek(int fd, off_t offset, int whence)
     }
     off_t base = whence == SEEK_SET ? 0
                : whence == SEEK_CUR ? disk_pos
-               : (off_t)SOC_DISK_SIZE;
+               : (off_t)soc_disk_size();
     if (base + offset < 0) {
         errno = EINVAL;
         return -1;
@@ -131,7 +127,7 @@ int fstat(int fd, struct stat *st)
     memset(st, 0, sizeof *st);
     if (fd == DISK_FD && disk_open) {
         st->st_mode = S_IFREG;
-        st->st_size = SOC_DISK_SIZE;
+        st->st_size = soc_disk_size();
         return 0;
     }
     st->st_mode = S_IFCHR;
@@ -141,9 +137,9 @@ int fstat(int fd, struct stat *st)
 int stat(const char *path, struct stat *st)
 {
     memset(st, 0, sizeof *st);
-    if (is_wad(path) && SOC_DISK_SIZE != 0) {
+    if (is_wad(path) && soc_disk_size() != 0) {
         st->st_mode = S_IFREG;
-        st->st_size = SOC_DISK_SIZE;
+        st->st_size = soc_disk_size();
         return 0;
     }
     errno = ENOENT;

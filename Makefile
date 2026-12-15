@@ -24,6 +24,7 @@ help:
 >@echo "make sim-ram: run the reserved RAM address test and integration checks"
 >@echo "make doctor: show tool versions"
 >@echo "make sim-doom WAD=path FRAMES=n: run DOOM on the simulated SoC"
+>@echo "make doom-fw-board: DOOM firmware for the DE1-SoC (WAD in SDRAM)"
 
 doctor:
 >$(VERILATOR) --version
@@ -144,3 +145,30 @@ doom-png:
 $(DOOM_DIR)/port/fastmem.o: firmware/doom/fastmem.c Makefile
 >@mkdir -p $(dir $@)
 >$(RISCV_PREFIX)gcc $(DOOM_CFLAGS) -Wall -Wextra -fno-builtin -fno-tree-loop-distribute-patterns -c $< -o $@
+
+# ---------------------------------------------------------------------------
+# DE1-SoC board firmware (WAD preloaded into SDRAM, see docs/BOARD_FIRMWARE.md)
+# ---------------------------------------------------------------------------
+
+BOARD_DIR := build/doom-board
+BOARD_FW := $(BOARD_DIR)/doom
+BOARD_PORT_OBJS := $(DOOM_PORT_SRC:firmware/doom/%.c=$(BOARD_DIR)/port/%.o)
+
+.PHONY: doom-fw-board
+
+$(BOARD_DIR)/port/%.o: firmware/doom/%.c firmware/doom/soc.h Makefile
+>@mkdir -p $(dir $@)
+>$(RISCV_PREFIX)gcc $(DOOM_CFLAGS) -DSOC_MEMDISK -Wall -Wextra -Wno-unused-parameter -c $< -o $@
+
+$(BOARD_DIR)/port/fastmem.o: firmware/doom/fastmem.c Makefile
+>@mkdir -p $(dir $@)
+>$(RISCV_PREFIX)gcc $(DOOM_CFLAGS) -DSOC_MEMDISK -Wall -Wextra -fno-builtin -fno-tree-loop-distribute-patterns -c $< -o $@
+
+$(BOARD_FW).elf: $(DG_OBJS) $(BOARD_PORT_OBJS) firmware/doom/doom_board.ld
+>$(RISCV_PREFIX)gcc $(DOOM_LDFLAGS) -T firmware/doom/doom_board.ld -Wl,-Map=$(BOARD_FW).map $(filter %.o,$^) -o $@
+>$(RISCV_PREFIX)size $@
+
+$(BOARD_FW).bin: $(BOARD_FW).elf
+>$(RISCV_PREFIX)objcopy -O binary $< $@
+
+doom-fw-board: $(BOARD_FW).bin
